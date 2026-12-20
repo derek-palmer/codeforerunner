@@ -10,7 +10,8 @@ import yaml
 
 CONFIG_FILENAME = "forerunner.config.yaml"
 
-_KNOWN_SEVERITIES = {"HIGH", "MEDIUM", "LOW"}
+SEVERITIES: tuple[str, ...] = ("HIGH", "MEDIUM", "LOW")
+_KNOWN_SEVERITIES = set(SEVERITIES)
 
 
 class ConfigError(Exception):
@@ -81,6 +82,15 @@ def _parse_check(raw: Any) -> CheckConfig:
             raise ConfigError(
                 f"tasks.check: unknown severity '{sev}' (expected one of {sorted(_KNOWN_SEVERITIES)})"
             )
+    ungated = [sev for sev in SEVERITIES if sev not in block_on and sev not in warn_on]
+    if ungated:
+        raise ConfigError(
+            "tasks.check: severity "
+            + ", ".join(repr(s) for s in ungated)
+            + " is in neither block_on nor warn_on; add each to one of the lists "
+            "(e.g. block_on: [HIGH, MEDIUM], warn_on: [LOW]) so violations at that "
+            "severity either fail the check or print as warnings"
+        )
     enabled_rules_raw = raw.get("enabled_rules")
     enabled_rules = (
         _coerce_str_tuple(enabled_rules_raw, "tasks.check.enabled_rules")

@@ -77,7 +77,19 @@ Or copy `forerunner.config.yaml.example` to `forerunner.config.yaml` at the repo
 - `tasks.version_audit`: `enabled`, `stale_after_days`, `fetch_live_eol_data`.
 - `tasks.check`: `block_on` / `warn_on` severity lists, `enabled_rules` (allowlist of rule IDs; omit for all), and `ignore_paths` (fnmatch globs of docs to skip).
 
-Invalid YAML or unknown severity levels surface as a `ConfigError` and `forerunner check` exits non-zero.
+### How `block_on` and `warn_on` gate `forerunner check`
+
+Every check rule declares a severity (`HIGH`, `MEDIUM`, or `LOW`), and each violation carries the severity of the rule that produced it. Today every built-in rule is `HIGH`.
+
+- `block_on` (default `[HIGH, MEDIUM]`): violations at these severities are printed with a `[BLOCK <severity>]` tag and make `forerunner check` exit 1.
+- `warn_on` (default `[LOW]`): violations at these severities are printed with a `[WARN <severity>]` tag but do not fail the run. When every violation is warn-tier, `forerunner check` exits 0.
+- Each of `HIGH`, `MEDIUM`, and `LOW` must appear in at least one list. A severity in neither list is rejected when the config loads, so it can never pass silently. If a severity appears in both lists, it blocks.
+
+With the default config, every built-in rule blocks. To report a severity without failing the build, move it to `warn_on` (for example `block_on: [MEDIUM]`, `warn_on: [HIGH, LOW]` makes all built-in rules warn-only).
+
+Exit codes: `0` means no blocking violations (warnings may still be printed), `1` means at least one `block_on` violation was found, and any other non-zero code (currently `2`) means the check could not run.
+
+Invalid YAML, unknown severity levels, or a severity missing from both lists surface as a `ConfigError`, and `forerunner check` exits 2.
 
 ## What Not To Do
 

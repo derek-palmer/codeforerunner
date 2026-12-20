@@ -17,6 +17,7 @@ class Violation:
     line: int
     rule_id: str
     message: str
+    severity: str = "HIGH"  # one of config.SEVERITIES
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class _Rule:
     pattern: re.Pattern
     triggers: tuple[str, ...]
     message: str
+    severity: str  # one of config.SEVERITIES; gated by tasks.check.block_on / warn_on
     invert: bool = False  # True = fire when triggers ABSENT (doc claims feature exists but file gone)
 
 
@@ -42,54 +44,63 @@ _RULES: list[_Rule] = [
         ),
         ("src/codeforerunner/cli.py",),
         "doc claims no CLI exists, but src/codeforerunner/cli.py is present",
+        "HIGH",
     ),
     _Rule(
         "R2-no-pre-commit",
         re.compile(r"(?i)no\s+pre[- ]commit(\s+hook)?"),
         (".pre-commit-hooks.yaml",),
         "doc claims no pre-commit hook, but .pre-commit-hooks.yaml is present",
+        "HIGH",
     ),
     _Rule(
         "R3-no-ci",
         re.compile(r"(?i)no\s+CI(\s+workflow)?"),
         (".github/workflows/*.yml",),
         "doc claims no CI workflow, but .github/workflows/*.yml is present",
+        "HIGH",
     ),
     _Rule(
         "R4-no-installer",
         re.compile(r"(?i)no\s+installer"),
         ("src/codeforerunner/installer.py",),
         "doc claims no installer, but src/codeforerunner/installer.py is present",
+        "HIGH",
     ),
     _Rule(
         "R5-no-python-package",
         re.compile(r"(?i)no\s+Python\s+package"),
         ("pyproject.toml",),
         "doc claims no Python package, but pyproject.toml is present",
+        "HIGH",
     ),
     _Rule(
         "R6-no-docker",
         re.compile(r"(?i)no\s+Docker(\s+image)?|no\s+Dockerfile"),
         ("Dockerfile", "compose.yml", "docker-compose.yml"),
         "doc claims no Docker, but Dockerfile/compose file is present",
+        "HIGH",
     ),
     _Rule(
         "R6b-no-makefile",
         re.compile(r"(?i)no\s+Makefile"),
         ("Makefile",),
         "doc claims no Makefile, but Makefile is present",
+        "HIGH",
     ),
     _Rule(
         "R7-no-mcp",
         re.compile(r"(?i)no\s+MCP(\s+server)?"),
         ("src/codeforerunner/mcp_server.py",),
         "doc claims no MCP server, but src/codeforerunner/mcp_server.py is present",
+        "HIGH",
     ),
     _Rule(
         "R8-no-marketplace",
         re.compile(r"(?i)no\s+marketplace(\s+manifest)?"),
         ("plugins/codex/marketplace.json",),
         "doc claims no marketplace, but plugins/codex/marketplace.json is present",
+        "HIGH",
     ),
     # Inverse rules: fire when trigger ABSENT and phrase matches (doc claims thing exists but file gone)
     _Rule(
@@ -99,6 +110,7 @@ _RULES: list[_Rule] = [
         ),
         ("src/codeforerunner/cli.py",),
         "doc references forerunner CLI commands, but src/codeforerunner/cli.py is absent",
+        "HIGH",
         invert=True,
     ),
     _Rule(
@@ -106,6 +118,7 @@ _RULES: list[_Rule] = [
         re.compile(r"(?i)\bpipx?\s+install\s+codeforerunner\b"),
         ("pyproject.toml",),
         "doc claims package is installable via pip/pipx, but pyproject.toml is absent",
+        "HIGH",
         invert=True,
     ),
     _Rule(
@@ -113,6 +126,7 @@ _RULES: list[_Rule] = [
         re.compile(r"(?i)\bforerunner\s+mcp-server\b"),
         ("src/codeforerunner/mcp_server.py",),
         "doc references forerunner mcp-server, but src/codeforerunner/mcp_server.py is absent",
+        "HIGH",
         invert=True,
     ),
 ]
@@ -123,6 +137,7 @@ _VERSION_PIN_RE = re.compile(
 )
 _PYPROJECT_VERSION_RE = re.compile(r'^version\s*=\s*"(\d+\.\d+\.\d+)"', re.MULTILINE)
 _CHANGELOG_FILENAME = "CHANGELOG.md"
+_VERSION_DRIFT_SEVERITY = "HIGH"
 
 
 def _trigger_exists(repo: Path, patterns: tuple[str, ...]) -> bool:
@@ -207,6 +222,7 @@ def _check_version_drift(
                             line=lineno,
                             rule_id="RV1-version-drift",
                             message=f"version pin {pinned!r} does not match current {current!r}",
+                            severity=_VERSION_DRIFT_SEVERITY,
                         )
                     )
     return violations
@@ -244,15 +260,33 @@ def run(repo: Path, config: CheckConfig | None = None) -> list[Violation]:
             for rule in active_rules:
                 if rule.pattern.search(line):
                     violations.append(
-                        Violation(path=doc, line=lineno, rule_id=rule.id, message=rule.message)
+                        Violation(
+                            path=doc,
+                            line=lineno,
+                            rule_id=rule.id,
+                            message=rule.message,
+                            severity=rule.severity,
+                        )
                     )
 
     violations.extend(_check_version_drift(repo, docs, ignore_patterns, enabled))
     return violations
 
 
-def format_violations(vs: list[Violation]) -> str:
-    """Format violations one per line for stderr."""
-    return "\n".join(
-        f"{v.path}:{v.line}: {v.rule_id}: {v.message}" for v in vs
-    )
+def is_blocking(v: Violation, config: CheckConfig | None = None) -> bool:
+    """Return True if v's severity is in `block_on` (default config when None).
+
+    Config load guarantees every severity sits in `block_on` or `warn_on`;
+    a severity in both lists blocks.
+    """
+    cfg = config or CheckConfig()
+    return v.severity in cfg.block_on
+
+
+def format_violations(vs: list[Violation], config: CheckConfig | None = None) -> str:
+    """Format violations one per line for stderr, tagged BLOCK or WARN plus severity."""
+    lines = []
+    for v in vs:
+        tier = "BLOCK" if is_blocking(v, config) else "WARN"
+        lines.append(f"{v.path}:{v.line}: [{tier} {v.severity}] {v.rule_id}: {v.message}")
+    return "\n".join(lines)
