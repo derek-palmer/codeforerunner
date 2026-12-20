@@ -15,7 +15,6 @@ User asks to: check docs, detect stale documentation, verify README accuracy, fi
 
 - Scan result — run fresh, not cached (run `/forerunner-scan` first)
 - Existing documentation files: `README.md`, `docs/*.md`
-- `.forerunner/state.json` (last-run checksums, if present)
 - Git diff of changed files (for pre-commit mode)
 
 ## Execute
