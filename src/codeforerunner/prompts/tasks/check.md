@@ -6,7 +6,6 @@ Designed for manual agent use now and future hook/CLI wrappers later.
 ## Input
 - Scan result (run fresh)
 - Existing documentation files (README.md, docs/*.md)
-- .forerunner/state.json (last-run checksums, if present)
 - Git diff of changed files (if running from pre-commit hook)
 
 ## What to Check
