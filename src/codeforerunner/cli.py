@@ -108,8 +108,9 @@ def cmd_check(args: argparse.Namespace) -> int:
     violations = _check.run(root, cfg.check)
     if not violations:
         return 0
-    sys.stderr.write(_check.format_violations(violations) + "\n")
-    return 1
+    sys.stderr.write(_check.format_violations(violations, cfg.check) + "\n")
+    # Exit 1 only for block_on violations; warn_on-only output exits 0.
+    return 1 if any(_check.is_blocking(v, cfg.check) for v in violations) else 0
 
 
 def cmd_mcp_server(args: argparse.Namespace) -> int:

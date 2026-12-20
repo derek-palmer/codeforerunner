@@ -14,5 +14,5 @@ tasks:
     stale_after_days: 30
     fetch_live_eol_data: false   # set true to call endoflife.date API at runtime
   check:
-    block_on: [HIGH, MEDIUM]     # severity levels that block commit
-    warn_on: [LOW]
+    block_on: [HIGH, MEDIUM]     # severity levels that fail the check (exit 1)
+    warn_on: [LOW]               # severity levels printed as warnings (exit 0); every severity must be in one list
