@@ -10,6 +10,30 @@
 When writing to a specific file, the first line must be:
 <!-- output: path/to/output/file.md -->
 Followed immediately by the file content. No preamble.
+The output marker is response-only: it tells the caller where to save the content
+and is not written into the saved file.
+
+## Freshness Stamp
+Every task that writes a tracked doc (readme, api-docs, diagrams, flows, stack-docs,
+version-audit, init-agent-onboarding) begins the file content, directly after the
+output marker, with this YAML frontmatter block. The saved file's first line is the
+unfenced `---` delimiter (never the output marker, never a code fence) so frontmatter
+readers find the stamp:
+
+```yaml
+---
+forerunner_updated: 2026-08-26T15:25:20Z
+forerunner_task: readme
+---
+```
+
+- `forerunner_updated`: ISO-8601 UTC timestamp of this generation run (`YYYY-MM-DDTHH:MM:SSZ`).
+- `forerunner_task`: the task name that wrote the file.
+- The stamp records last generation, not last edit.
+- When the file already has frontmatter, set both keys inside the existing block,
+  replacing any prior values in place. Keep the repo's other frontmatter keys.
+  The file must end up with exactly one frontmatter block and one `forerunner_updated` key.
+- Internal `.forerunner/` artifacts (scan, check report, refresh outputs) never carry the stamp.
 
 ## Accuracy Rules
 - Never document a function, endpoint, or behavior not present in the provided code

@@ -53,3 +53,12 @@ Non-obvious behavior, edge cases, or important constraints.
 
 ## Output
 <!-- output: docs/flows.md -->
+
+Start the file with the freshness stamp below (see Freshness Stamp in output rules). If the file already has a stamp, replace it in place; never add a second frontmatter block or a duplicate `forerunner_updated` key.
+
+```yaml
+---
+forerunner_updated: YYYY-MM-DDTHH:MM:SSZ
+forerunner_task: flows
+---
+```

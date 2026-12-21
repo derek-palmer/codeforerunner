@@ -31,3 +31,5 @@ Without CLI, get the prompt from:
 ## Output
 
 Structured API reference covering: endpoint list, HTTP method, path, auth requirement, request parameters/body, response shape, status codes. Write to `docs/api.md` or return as Markdown. Append `## Gaps` for endpoints without sufficient source evidence.
+
+Begin the file with the freshness stamp frontmatter (`forerunner_updated: <ISO-8601 UTC timestamp>`, `forerunner_task: api-docs`); replace an existing stamp in place, never add a second frontmatter block.

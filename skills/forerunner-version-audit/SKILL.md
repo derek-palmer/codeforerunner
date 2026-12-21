@@ -26,7 +26,10 @@ Run `forerunner generate --prompt-only version-audit` — outputs the assembled 
 Without CLI, get the prompt from:
 - `src/codeforerunner/prompts/tasks/version-audit.md`
 - `src/codeforerunner/prompts/system/base.md`
+- `src/codeforerunner/prompts/partials/output-rules.md`
 
 ## Output
 
 Version audit report: table of all detected versions with columns Version | Status | EOL Date | Latest | Notes. Severity-tagged findings (EOL = HIGH, approaching EOL within 6 months = MEDIUM, current = OK). Write to `docs/version-audit.md`. Re-run monthly — `forerunner check` flags this as stale after 30 days.
+
+Begin the file with the freshness stamp frontmatter (`forerunner_updated: <ISO-8601 UTC timestamp>`, `forerunner_task: version-audit`); replace an existing stamp in place, never add a second frontmatter block.

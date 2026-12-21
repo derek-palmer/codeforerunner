@@ -30,3 +30,5 @@ Without CLI, get the prompt from:
 ## Output
 
 `docs/diagrams.md` containing fenced Mermaid code blocks: one top-level architecture diagram + one focused diagram per major subsystem detected. Each diagram preceded by a short prose caption. Never invent components not present in the provided files.
+
+Begin the file with the freshness stamp frontmatter (`forerunner_updated: <ISO-8601 UTC timestamp>`, `forerunner_task: diagrams`); replace an existing stamp in place, never add a second frontmatter block.

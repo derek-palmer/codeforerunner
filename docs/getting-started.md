@@ -26,7 +26,7 @@ Prompts are in `src/codeforerunner/prompts/` (source) or retrieved via `forerunn
 2. Read `partials/context-format.md` for context shape.
 3. Gather target repo file tree plus relevant config, manifest, entrypoint, and docs files.
 4. Run `tasks/scan.md` first.
-5. Feed the scan result into one downstream task prompt.
+5. Feed the scan result into one downstream task prompt. For tasks that write docs (readme, api-docs, diagrams, flows, stack-docs, version-audit, init-agent-onboarding), also include `partials/output-rules.md`.
 
 ## Example Flow
 
@@ -90,6 +90,23 @@ With the default config, every built-in rule blocks. To report a severity withou
 Exit codes: `0` means no blocking violations (warnings may still be printed), `1` means at least one `block_on` violation was found, and any other non-zero code (currently `2`) means the check could not run.
 
 Invalid YAML, unknown severity levels, or a severity missing from both lists surface as a `ConfigError`, and `forerunner check` exits 2.
+
+## Generated Doc Frontmatter
+
+Docs written by the readme, api-docs, diagrams, flows, stack-docs, version-audit, and init-agent-onboarding tasks (`README.md`, `docs/*.md`, `AGENTS.md`, `CONTEXT.md`) start with a freshness stamp:
+
+```yaml
+---
+forerunner_updated: 2026-08-26T15:25:20Z
+forerunner_task: readme
+---
+```
+
+- `forerunner_updated` is the ISO-8601 UTC time codeforerunner last generated the file; `forerunner_task` is the task that wrote it.
+- The stamp records last generation, not last edit. Hand-editing a generated doc leaves the stamp as-is; do not bump it yourself.
+- Keep the block as the first thing in the file and do not duplicate it. You may add your own frontmatter keys to the same block; regeneration replaces only the two `forerunner_*` values in place.
+- Internal `.forerunner/` artifacts are not stamped.
+- The version audit no longer carries a prose `Generated:` line; its date lives in the stamp.
 
 ## What Not To Do
 
