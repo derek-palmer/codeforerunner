@@ -59,7 +59,37 @@ def _git(repo: Path, *args: str) -> str | None:
 
 def is_shallow(repo: Path) -> bool:
     """Return True if repo is a shallow clone, where per-file commit dates are meaningless."""
-    return _git(repo, "rev-parse", "--is-shallow-repository") == "true"
+    answer = _git(repo, "rev-parse", "--is-shallow-repository")
+    if answer in ("true", "false"):
+        return answer == "true"
+    # Git is missing or refused the repo (e.g. mounted into a slim container). That
+    # is not evidence of full history, so look for git's own shallow marker instead.
+    git_dir = _find_git_dir(repo)
+    return git_dir is not None and (git_dir / "shallow").is_file()
+
+
+def _find_git_dir(repo: Path) -> Path | None:
+    """Locate the git directory holding repo's history without running git, or None."""
+    root = repo.resolve()
+    for parent in (root, *root.parents):
+        dot_git = parent / ".git"
+        if dot_git.is_dir():
+            return dot_git
+        if dot_git.is_file():
+            break
+    else:
+        return None
+    # A linked worktree or submodule has a `.git` file pointing at its git directory;
+    # a worktree's `commondir` file in turn points at the main one.
+    try:
+        target = dot_git.read_text(encoding="utf-8").strip()
+        git_dir = dot_git.parent / target.removeprefix("gitdir:").strip()
+        common = git_dir / "commondir"
+        if common.is_file():
+            git_dir = git_dir / common.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return git_dir
 
 
 def _stamp_date(doc: Path) -> datetime | None:
@@ -76,7 +106,9 @@ def _stamp_date(doc: Path) -> datetime | None:
         value = meta.get(STAMP_KEY) if isinstance(meta, dict) else None
         if isinstance(value, str):
             value = datetime.fromisoformat(value)
-    except (yaml.YAMLError, ValueError):
+    except Exception:
+        # Malformed tagged scalars (`!!timestamp x`, `!!bool x`) make PyYAML leak
+        # AttributeError, KeyError and others, not just YAMLError.
         return None
     if isinstance(value, date) and not isinstance(value, datetime):
         value = datetime.combine(value, time())
@@ -87,7 +119,11 @@ def _stamp_date(doc: Path) -> datetime | None:
 
 
 def _git_date(repo: Path, doc: Path) -> datetime | None:
-    """Return the committer date of the last commit touching doc, or None if there is none."""
+    """Return the committer date of the last commit touching doc, or None if not in HEAD."""
+    rel = doc.relative_to(repo).as_posix()
+    # A new doc at a previously deleted path would otherwise get the deletion's date.
+    if _git(repo, "rev-parse", "--verify", "--quiet", f"HEAD:./{rel}") is None:
+        return None
     out = _git(
         repo,
         "--literal-pathspecs",
@@ -96,7 +132,7 @@ def _git_date(repo: Path, doc: Path) -> datetime | None:
         "--no-show-signature",
         "--format=%ct",
         "--",
-        str(doc.relative_to(repo)),
+        rel,
     )
     if not out:
         return None

@@ -114,10 +114,22 @@ def test_git_fallback_uses_the_docs_own_last_commit(tmp_path):
         _stamp("yesterday"),
         _stamp("2026-13-45T00:00:00Z"),
         _stamp(""),
+        _stamp("!!timestamp invalid"),
+        _stamp("!!bool invalid"),
+        _stamp("!!int ''"),
         "---\n: [bad\n---\n",
         "# Doc\n\n```yaml\n---\nforerunner_updated: 2026-05-01T08:30:00Z\n---\n```\n",
     ],
-    ids=["not-a-date", "impossible-date", "empty", "bad-yaml", "example-in-body"],
+    ids=[
+        "not-a-date",
+        "impossible-date",
+        "empty",
+        "bad-timestamp-tag",
+        "bad-bool-tag",
+        "bad-int-tag",
+        "bad-yaml",
+        "example-in-body",
+    ],
 )
 def test_unusable_stamp_falls_back_to_git(tmp_path, text):
     doc = _commit(tmp_path, "README.md", text, NOW)
@@ -135,6 +147,19 @@ def test_unknown_when_untracked(tmp_path):
     assert resolve(tmp_path, _write(tmp_path, "README.md", "# Doc\n")) == UNKNOWN
 
 
+def test_unknown_when_a_new_doc_reuses_a_deleted_path(tmp_path):
+    _commit(tmp_path, "docs/plan.md", "# Old\n", NOW - timedelta(days=90))
+    _git(tmp_path, "rm", "docs/plan.md")
+    _git(tmp_path, "commit", "-m", "drop", when=NOW - timedelta(days=60))
+    doc = _write(tmp_path, "docs/plan.md", "# New\n")
+    assert resolve(tmp_path, doc) == UNKNOWN
+
+
+def test_git_date_when_repo_is_a_subdirectory(tmp_path):
+    doc = _commit(tmp_path, "pkg/docs/a.md", "# A\n", NOW)
+    assert resolve(tmp_path / "pkg", doc) == Freshness(FreshnessSource.GIT, NOW)
+
+
 def test_unknown_when_git_is_not_installed(tmp_path, monkeypatch):
     doc = _commit(tmp_path, "README.md", "# Doc\n", NOW)
     monkeypatch.setenv("PATH", "")
@@ -147,6 +172,19 @@ def test_shallow_detection(tmp_path):
     assert is_shallow(clone)
     assert not is_shallow(tmp_path / "origin")
     assert not is_shallow(tmp_path)  # not a git repo
+
+
+def test_shallow_detection_without_git(tmp_path, monkeypatch):
+    clone = _shallow_clone(tmp_path)
+    (clone / "docs").mkdir()
+    worktree = tmp_path / "worktree"
+    _git(clone, "worktree", "add", str(worktree))
+    monkeypatch.setenv("PATH", "")
+    assert is_shallow(clone)
+    assert is_shallow(clone / "docs")
+    assert is_shallow(worktree)
+    assert not is_shallow(tmp_path / "origin")
+    assert not is_shallow(tmp_path)
 
 
 # ── RS1 rule ──────────────────────────────────────────────────────────────────
@@ -209,8 +247,11 @@ def test_cli_runs_rule_only_when_configured(tmp_path, capsys, body, expected_rc)
     assert ("[BLOCK MEDIUM] RS1-stale-doc" in capsys.readouterr().err) is (expected_rc == 1)
 
 
-def test_cli_shallow_clone_with_staleness_exits_2(tmp_path, capsys):
+@pytest.mark.parametrize("has_git", [True, False], ids=["git", "no-git"])
+def test_cli_shallow_clone_with_staleness_exits_2(tmp_path, capsys, monkeypatch, has_git):
     clone = _shallow_clone(tmp_path)
+    if not has_git:
+        monkeypatch.setenv("PATH", "")
     _write(clone, "forerunner.config.yaml", STALENESS_YAML)
     assert main(["--repo", str(clone), "check"]) == 2
     assert "fetch-depth: 0" in capsys.readouterr().err
@@ -243,8 +284,16 @@ def test_config_parses_stale_after_days():
 
 @pytest.mark.parametrize(
     "staleness",
-    [{}, {"stale_after_day": 30}, {"stale_after_days": "soon"}, {"stale_after_days": 0}],
-    ids=["empty", "misspelled", "not-an-int", "zero"],
+    [
+        {},
+        {"stale_after_day": 30},
+        {"stale_after_days": "soon"},
+        {"stale_after_days": 0},
+        {"stale_after_days": True},
+        {"stale_after_days": 3.8},
+        {"stale_after_days": float("inf")},
+    ],
+    ids=["empty", "misspelled", "not-an-int", "zero", "bool", "fraction", "infinity"],
 )
 def test_config_rejects_bad_staleness(staleness):
     with pytest.raises(config.ConfigError, match=r"tasks\.check\.staleness\.stale_after_days"):

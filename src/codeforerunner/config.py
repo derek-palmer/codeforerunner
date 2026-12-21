@@ -87,9 +87,10 @@ def _parse_staleness(raw: Any) -> StalenessConfig | None:
     # Required, so a misspelled key cannot silently leave the rule off.
     if "stale_after_days" not in raw:
         raise ConfigError(f"{name}: required when tasks.check.staleness is set")
-    days = _to_int(raw["stale_after_days"], name)
-    if days <= 0:
-        raise ConfigError(f"{name}: must be a positive integer, got {days}")
+    days = raw["stale_after_days"]
+    # Not _to_int: it would read `true` as 1 day and truncate 3.8 to 3. bool is an int subclass.
+    if type(days) is not int or days <= 0:
+        raise ConfigError(f"{name}: must be a positive integer, got {days!r}")
     return StalenessConfig(stale_after_days=days)
 
 
