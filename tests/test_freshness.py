@@ -380,6 +380,30 @@ def test_sync_when_repo_is_a_subdirectory(tmp_path):
     assert len(_out_of_sync(tmp_path / "pkg")) == 1
 
 
+def test_sync_in_a_subdirectory_reads_merge_paths_relative_to_it(tmp_path):
+    _commit(tmp_path, "pkg/README.md", "# Doc\n", NOW - 5 * HOUR)
+    _git(tmp_path, "checkout", "-b", "topic")
+    _commit(tmp_path, "pkg/docs/a.md", "# A\n", NOW - 4 * HOUR)
+    _commit(tmp_path, "pkg/vendor/a.py", "a\n", NOW - 4 * HOUR)
+    _git(tmp_path, "checkout", "-")
+    _commit(tmp_path, "pkg/docs/b.md", "# B\n", NOW - 3 * HOUR)
+    _git(tmp_path, "merge", "--no-ff", "--no-commit", "topic")
+    _write(tmp_path, "pkg/docs/a.md", "# Resolved\n")
+    _write(tmp_path, "pkg/vendor/a.py", "resolved\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "merge")
+    assert _out_of_sync(tmp_path / "pkg", ignore_paths=("vendor/*",)) == []
+    assert len(_out_of_sync(tmp_path / "pkg")) == 1
+
+
+def test_later_commit_with_an_earlier_date_does_not_hide_newer_code(tmp_path):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - 2 * HOUR)
+    _commit(tmp_path, "a.py", "a\n", NOW - HOUR)
+    _commit(tmp_path, "b.py", "b\n", NOW - 3 * HOUR)  # clock skew
+    (v,) = _out_of_sync(tmp_path)
+    assert "11:00:00 UTC, after" in v.message
+
+
 def test_sync_is_quiet_when_readme_has_no_git_date(tmp_path):
     _commit(tmp_path, "a.py", "a\n", NOW)
     assert _out_of_sync(tmp_path) == []  # no README

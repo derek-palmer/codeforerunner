@@ -59,11 +59,12 @@ class Freshness:
         return (now - self.updated).days
 
 
-def _git(repo: Path, *args: str) -> str | None:
+def _git(repo: Path, *args: str, stdin: str = "") -> str | None:
     """Run a git command in repo; return stripped stdout, or None if it cannot run."""
     try:
         out = subprocess.run(
             ["git", "-C", str(repo), *args],
+            input=stdin,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -187,20 +188,38 @@ def newest_commit_after(
     `counts` receives each changed path relative to repo. None means no such commit.
     Like `git_date`, this is only meaningful on a full clone.
     """
+    # Filter dates here, not with `--since`: that stops at the first older commit, so one
+    # skewed clock would hide newer commits behind it. (`--since-as-filter` needs git 2.37.)
+    history = _git(
+        repo, "log", "--no-show-signature", "--no-follow", "--format=%H %ct", "--", "."
+    )
+    later: list[str] = []
+    for line in (history or "").splitlines():
+        sha, seconds = line.split()
+        when = _from_epoch(seconds)
+        if when is not None and when > after:
+            later.append(sha)
+    if not later:
+        return None
+    # `-c` ignores `--relative` for merges, so take root-relative paths and strip the prefix.
+    prefix = _git(repo, "rev-parse", "--show-prefix") or ""
     out = _git(
         repo,
+        "-c",
+        "diff.relative=false",
         "log",
-        f"--max-age={int(after.timestamp()) + 1}",  # inclusive bound, whole seconds
+        "--no-walk",
+        "--stdin",
         "--no-show-signature",
         "--no-follow",
         "-c",  # list what a merge itself changed; by default merges list nothing
         "--name-only",
         "--no-renames",
-        "--relative",
         "-z",
         "--format=/%ct",  # changed paths are never absolute, so `/` marks a commit
         "--",
         ".",
+        stdin="\n".join(later),
     )
     newest: datetime | None = None
     committed: datetime | None = None
@@ -211,7 +230,7 @@ def newest_commit_after(
         path = token.removeprefix("\n")  # git puts a newline before a commit's first path
         if not path or committed is None or (newest is not None and committed <= newest):
             continue
-        if counts(path):
+        if counts(path.removeprefix(prefix)):
             newest = committed
     return newest
 
