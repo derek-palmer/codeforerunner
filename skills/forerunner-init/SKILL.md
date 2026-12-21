@@ -30,6 +30,6 @@ Without CLI, get the prompt from:
 
 ## Output
 
-`AGENTS.md` at repo root with: project overview, build/test commands, repo structure, agent-specific guidance. Optionally produces per-agent overlays. Minimal diff when updating existing files.
+`AGENTS.md` at repo root with: project overview, build/test commands, repo structure, agent-specific guidance. Optionally produces per-agent overlays. When stable domain vocabulary exists, also produces `CONTEXT.md` at repo root. Minimal diff when updating existing files.
 
-Begin the file with the freshness stamp frontmatter (`forerunner_updated: <ISO-8601 UTC timestamp>`, `forerunner_task: init-agent-onboarding`); replace an existing stamp in place, never add a second frontmatter block.
+Begin `AGENTS.md` and, when produced, `CONTEXT.md` with the freshness stamp frontmatter (`forerunner_updated: <ISO-8601 UTC timestamp>`, `forerunner_task: init-agent-onboarding`) as the first line of each saved file; replace an existing stamp in place, never add a second frontmatter block.

@@ -10,11 +10,15 @@
 When writing to a specific file, the first line must be:
 <!-- output: path/to/output/file.md -->
 Followed immediately by the file content. No preamble.
+The output marker is response-only: it tells the caller where to save the content
+and is not written into the saved file.
 
 ## Freshness Stamp
 Every task that writes a tracked doc (readme, api-docs, diagrams, flows, stack-docs,
 version-audit, init-agent-onboarding) begins the file content, directly after the
-output marker, with this YAML frontmatter block:
+output marker, with this YAML frontmatter block. The saved file's first line is the
+unfenced `---` delimiter (never the output marker, never a code fence) so frontmatter
+readers find the stamp:
 
 ```yaml
 ---
