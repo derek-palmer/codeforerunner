@@ -5,6 +5,7 @@ deliberately never consulted; see docs/adr/0003-freshness-resolution-order.md.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -17,6 +18,22 @@ import yaml
 STAMP_KEY = "forerunner_updated"
 
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*$", re.DOTALL | re.MULTILINE)
+
+# Set by git for its hooks. Inherited, they override the repo that `-C` selects.
+_GIT_REPO_ENV = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_DIR",
+        "GIT_GRAFT_FILE",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_PREFIX",
+        "GIT_SHALLOW_FILE",
+        "GIT_WORK_TREE",
+    }
+)
 
 
 class FreshnessSource(Enum):
@@ -51,6 +68,7 @@ def _git(repo: Path, *args: str) -> str | None:
             encoding="utf-8",
             errors="replace",
             check=False,
+            env={k: v for k, v in os.environ.items() if k not in _GIT_REPO_ENV},
         )
     except OSError:
         return None
@@ -92,6 +110,21 @@ def _find_git_dir(repo: Path) -> Path | None:
     return git_dir
 
 
+def _stamp_value(frontmatter: str) -> object:
+    """Construct only the stamp's value, so tags on unrelated fields cannot hide it."""
+    loader = yaml.SafeLoader(frontmatter)
+    try:
+        root = loader.get_single_node()
+        if not isinstance(root, yaml.MappingNode):
+            return None
+        for key, value in reversed(root.value):  # the last duplicate wins, as in safe_load
+            if isinstance(key, yaml.ScalarNode) and key.value == STAMP_KEY:
+                return loader.construct_object(value, deep=True)
+        return None
+    finally:
+        loader.dispose()
+
+
 def _stamp_date(doc: Path) -> datetime | None:
     """Return the doc's `forerunner_updated` date, or None if absent or unparseable."""
     try:
@@ -102,8 +135,7 @@ def _stamp_date(doc: Path) -> datetime | None:
     if m is None:
         return None
     try:
-        meta = yaml.safe_load(m.group(1))
-        value = meta.get(STAMP_KEY) if isinstance(meta, dict) else None
+        value = _stamp_value(m.group(1))
         if isinstance(value, str):
             value = datetime.fromisoformat(value)
     except Exception:
@@ -122,7 +154,8 @@ def _git_date(repo: Path, doc: Path) -> datetime | None:
     """Return the committer date of the last commit touching doc, or None if not in HEAD."""
     rel = doc.relative_to(repo).as_posix()
     # A new doc at a previously deleted path would otherwise get the deletion's date.
-    if _git(repo, "rev-parse", "--verify", "--quiet", f"HEAD:./{rel}") is None:
+    # Only a blob counts: the path may have been a directory in HEAD.
+    if _git(repo, "cat-file", "-t", f"HEAD:./{rel}") != "blob":
         return None
     out = _git(
         repo,

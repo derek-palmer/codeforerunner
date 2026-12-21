@@ -155,6 +155,37 @@ def test_unknown_when_a_new_doc_reuses_a_deleted_path(tmp_path):
     assert resolve(tmp_path, doc) == UNKNOWN
 
 
+def test_unknown_when_a_new_doc_replaces_a_tracked_directory(tmp_path):
+    inner = _commit(tmp_path, "docs/guide.md/part.md", "# Part\n", NOW - timedelta(days=90))
+    inner.unlink()
+    inner.parent.rmdir()
+    doc = _write(tmp_path, "docs/guide.md", "# New\n")
+    assert resolve(tmp_path, doc) == UNKNOWN
+
+
+def test_inherited_git_env_does_not_redirect_to_another_repo(tmp_path, monkeypatch):
+    clone = _shallow_clone(tmp_path)
+    old = NOW - timedelta(days=90)
+    doc = _commit(tmp_path / "target", "README.md", "# Doc\n", old)
+    other = tmp_path / "other"
+    _commit(other, "README.md", "# Other\n", NOW)
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    assert is_shallow(clone)
+    assert resolve(tmp_path / "target", doc) == Freshness(FreshnessSource.GIT, old)
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["title: !ENV DOC_TITLE", "nav: !custom {a: 1}", "draft: !!bool invalid"],
+    ids=["custom-scalar", "custom-mapping", "bad-standard-tag"],
+)
+def test_stamp_survives_unrelated_tagged_fields(tmp_path, field):
+    text = f"---\n{field}\nforerunner_updated: 2026-05-01T08:30:00Z\n---\n\n# Doc\n"
+    doc = _commit(tmp_path, "README.md", text, NOW)
+    assert resolve(tmp_path, doc) == Freshness(FreshnessSource.STAMP, STAMPED)
+
+
 def test_git_date_when_repo_is_a_subdirectory(tmp_path):
     doc = _commit(tmp_path, "pkg/docs/a.md", "# A\n", NOW)
     assert resolve(tmp_path / "pkg", doc) == Freshness(FreshnessSource.GIT, NOW)
