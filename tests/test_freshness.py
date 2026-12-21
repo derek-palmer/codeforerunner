@@ -1,4 +1,4 @@
-"""Freshness resolver (stamp > git > unknown) and the RS1 doc-age rule."""
+"""Freshness resolver (stamp > git > unknown) and the RS1 doc-age and RS2 README-sync rules."""
 from __future__ import annotations
 
 import os
@@ -76,6 +76,11 @@ def _shallow_clone(tmp_path: Path) -> Path:
 def _stale(repo: Path, days: int = 30, **kwargs) -> list[check.Violation]:
     cfg = CheckConfig(staleness=StalenessConfig(stale_after_days=days), **kwargs)
     return [v for v in check.run(repo, cfg, now=NOW) if v.rule_id == "RS1-stale-doc"]
+
+
+def _out_of_sync(repo: Path, **kwargs) -> list[check.Violation]:
+    cfg = CheckConfig(staleness=StalenessConfig(stale_after_days=30), **kwargs)
+    return [v for v in check.run(repo, cfg, now=NOW) if v.rule_id == "RS2-readme-out-of-sync"]
 
 
 # ── Resolver ──────────────────────────────────────────────────────────────────
@@ -267,6 +272,135 @@ def test_rule_respects_enabled_rules(tmp_path):
     _write(tmp_path, "README.md", _stamp("2020-01-01T00:00:00Z"))
     assert _stale(tmp_path, enabled_rules=("R1-no-cli",)) == []
     assert len(_stale(tmp_path, enabled_rules=("RS1-stale-doc",))) == 1
+
+
+# ── RS2 rule ──────────────────────────────────────────────────────────────────
+
+HOUR = timedelta(hours=1)
+
+
+def test_code_newer_than_readme_is_flagged_with_both_dates(tmp_path):
+    readme = _commit(tmp_path, "README.md", "# Doc\n", NOW - timedelta(days=3))
+    _commit(tmp_path, "src/a.py", "a\n", NOW - timedelta(days=1))
+    _commit(tmp_path, "docs/a.md", "# A\n", NOW)
+    (v,) = _out_of_sync(tmp_path)
+    assert (v.path, v.severity) == (readme, "MEDIUM")
+    assert "2026-06-29 12:00:00 UTC" in v.message
+    assert "2026-06-27 12:00:00 UTC" in v.message
+
+
+def test_readme_newer_than_code_is_in_sync(tmp_path):
+    _commit(tmp_path, "src/a.py", "a\n", NOW - timedelta(days=800))
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - timedelta(days=730))
+    assert _out_of_sync(tmp_path) == []
+
+
+def test_code_and_readme_in_one_commit_is_in_sync(tmp_path):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
+    _write(tmp_path, "README.md", "# Doc 2\n")
+    _write(tmp_path, "a.py", "a\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "both")
+    assert _out_of_sync(tmp_path) == []
+
+
+def test_one_second_newer_is_flagged(tmp_path):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW)
+    _commit(tmp_path, "a.py", "a\n", NOW + timedelta(seconds=1))
+    assert len(_out_of_sync(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("stamp,code_age,flagged", [(NOW, 1, True), (STAMPED, 3, False)])
+def test_sync_ignores_the_stamp(tmp_path, stamp, code_age, flagged):
+    _commit(tmp_path, "a.py", "a\n", NOW - 4 * HOUR)
+    _commit(tmp_path, "README.md", _stamp(stamp.isoformat()), NOW - 2 * HOUR)
+    _commit(tmp_path, "b.py", "b\n", NOW - code_age * HOUR)
+    assert bool(_out_of_sync(tmp_path)) is flagged
+
+
+@pytest.mark.parametrize(
+    "rel,flagged",
+    [
+        ("docs/a.md", False),
+        ("docs/img/flow.svg", False),
+        ("CHANGELOG.md", False),
+        ("packages/a/README.md", False),
+        (".forerunner/scan.md", False),
+        ("src/prompts/task.md", True),
+        ("src/docs/a.py", True),
+        ("src/na\u00efve \"x\".py", True),
+    ],
+)
+def test_what_counts_as_source(tmp_path, rel, flagged):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
+    _commit(tmp_path, rel, "x\n", NOW)
+    assert bool(_out_of_sync(tmp_path)) is flagged
+
+
+def test_sync_respects_ignore_paths(tmp_path):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - 3 * HOUR)
+    _commit(tmp_path, "vendor/x/na\u00efve.py", "x\n", NOW)
+    assert _out_of_sync(tmp_path, ignore_paths=("vendor/*/na\u00efve.py",)) == []
+    assert _out_of_sync(tmp_path, ignore_paths=("README.md",)) == []
+    # An ignored commit must not hide an older one that does count.
+    _commit(tmp_path, "a.py", "a\n", NOW - HOUR)
+    (v,) = _out_of_sync(tmp_path, ignore_paths=("vendor/*",))
+    assert "11:00:00 UTC, after" in v.message
+
+
+def test_deleting_code_counts_as_a_change(tmp_path):
+    _commit(tmp_path, "a.py", "a\n", NOW - 2 * HOUR)
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
+    _git(tmp_path, "rm", "a.py")
+    _git(tmp_path, "commit", "-m", "drop")
+    assert len(_out_of_sync(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("edited_in_merge", [False, True])
+def test_merge_counts_only_when_it_changes_code_itself(tmp_path, edited_in_merge):
+    _commit(tmp_path, "a.py", "a\n", NOW - 5 * HOUR)
+    _git(tmp_path, "checkout", "-b", "topic")
+    _commit(tmp_path, "b.py", "b\n", NOW - 4 * HOUR)
+    _git(tmp_path, "checkout", "-")
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - 3 * HOUR)
+    _git(tmp_path, "merge", "--no-ff", "--no-commit", "topic")
+    if edited_in_merge:
+        _write(tmp_path, "b.py", "resolved\n")
+        _git(tmp_path, "add", "b.py")
+    _git(tmp_path, "commit", "-m", "merge")
+    assert bool(_out_of_sync(tmp_path)) is edited_in_merge
+
+
+def test_sync_when_repo_is_a_subdirectory(tmp_path):
+    _commit(tmp_path, "pkg/README.md", "# Doc\n", NOW - 3 * HOUR)
+    _commit(tmp_path, "pkg/docs/a.md", "# A\n", NOW - 2 * HOUR)
+    _commit(tmp_path, "other/a.py", "a\n", NOW - HOUR)
+    assert _out_of_sync(tmp_path / "pkg") == []
+    _commit(tmp_path, "pkg/a.py", "a\n", NOW)
+    assert len(_out_of_sync(tmp_path / "pkg")) == 1
+
+
+def test_sync_is_quiet_when_readme_has_no_git_date(tmp_path):
+    _commit(tmp_path, "a.py", "a\n", NOW)
+    assert _out_of_sync(tmp_path) == []  # no README
+    _write(tmp_path, "README.md", "# Doc\n")
+    assert _out_of_sync(tmp_path) == []  # untracked README
+
+
+def test_sync_is_opt_in_and_respects_enabled_rules(tmp_path):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
+    _commit(tmp_path, "a.py", "a\n", NOW)
+    assert check.run(tmp_path, CheckConfig(), now=NOW) == []
+    assert _out_of_sync(tmp_path, enabled_rules=("RS1-stale-doc",)) == []
+    assert len(_out_of_sync(tmp_path, enabled_rules=("RS2-readme-out-of-sync",))) == 1
+
+
+def test_cli_shallow_clone_with_only_the_sync_rule_exits_2(tmp_path, capsys):
+    clone = _shallow_clone(tmp_path)
+    body = STALENESS_YAML + "    enabled_rules: [RS2-readme-out-of-sync]\n"
+    _write(clone, "forerunner.config.yaml", body)
+    assert main(["--repo", str(clone), "check"]) == 2
+    assert "fetch-depth: 0" in capsys.readouterr().err
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────

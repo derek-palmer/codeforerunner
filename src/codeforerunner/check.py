@@ -5,7 +5,7 @@ import fnmatch
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from codeforerunner import freshness
 from codeforerunner.config import CheckConfig
@@ -146,6 +146,8 @@ _CHANGELOG_FILENAME = "CHANGELOG.md"
 _VERSION_DRIFT_SEVERITY = "HIGH"
 _STALE_DOC_RULE_ID = "RS1-stale-doc"
 _STALE_DOC_SEVERITY = "MEDIUM"
+_OUT_OF_SYNC_RULE_ID = "RS2-readme-out-of-sync"
+_OUT_OF_SYNC_SEVERITY = "MEDIUM"
 
 
 def _trigger_exists(repo: Path, patterns: tuple[str, ...]) -> bool:
@@ -236,6 +238,17 @@ def _check_version_drift(
     return violations
 
 
+def _require_full_history(repo: Path) -> None:
+    """Raise CheckError on a shallow clone, where commit dates per file are meaningless."""
+    if freshness.is_shallow(repo):
+        raise CheckError(
+            "tasks.check.staleness needs full git history, but this is a shallow clone, "
+            "where every doc looks as new as the latest commit. In GitHub Actions, set "
+            "`fetch-depth: 0` on the actions/checkout step; "
+            "locally, run `git fetch --unshallow`."
+        )
+
+
 def _check_staleness(
     repo: Path,
     docs: list[Path],
@@ -248,13 +261,7 @@ def _check_staleness(
         return []
     if enabled is not None and _STALE_DOC_RULE_ID not in enabled:
         return []
-    if freshness.is_shallow(repo):
-        raise CheckError(
-            "tasks.check.staleness needs full git history, but this is a shallow clone, "
-            "where every doc looks as new as the latest commit. In GitHub Actions, set "
-            "`fetch-depth: 0` on the actions/checkout step; "
-            "locally, run `git fetch --unshallow`."
-        )
+    _require_full_history(repo)
     window = config.staleness.stale_after_days
     violations: list[Violation] = []
     for doc in docs:
@@ -280,6 +287,59 @@ def _check_staleness(
     return violations
 
 
+def _is_doc_path(rel: str) -> bool:
+    """Return True if a repo-relative path is documentation or a `.forerunner/` artifact.
+
+    Markdown below the root counts as source unless it is a README, because some repos
+    (this one included) ship Markdown prompts as product code.
+    """
+    path = PurePosixPath(rel)
+    if len(path.parts) == 1:
+        return path.suffix.lower() == ".md"
+    return path.parts[0] in ("docs", ".forerunner") or path.name.lower() == "readme.md"
+
+
+def _check_readme_sync(
+    repo: Path, config: CheckConfig | None, enabled: set[str] | None
+) -> list[Violation]:
+    """Flag README when source code was committed after README's own last commit.
+
+    Git dates only: a hand edit resyncs README without touching its stamp.
+    """
+    if config is None or config.staleness is None:
+        return []
+    if enabled is not None and _OUT_OF_SYNC_RULE_ID not in enabled:
+        return []
+    _require_full_history(repo)
+    readme = repo / "README.md"
+    if not readme.is_file() or _path_ignored(repo, readme, config.ignore_paths):
+        return []
+    updated = freshness.git_date(repo, readme)
+    if updated is None:
+        return []
+    newest = freshness.newest_commit_after(
+        repo,
+        updated,
+        lambda rel: not _is_doc_path(rel)
+        and not _path_ignored(repo, repo / rel, config.ignore_paths),
+    )
+    if newest is None:
+        return []
+    # Times, not just dates: both commits often land on the same day.
+    return [
+        Violation(
+            path=readme,
+            line=1,
+            rule_id=_OUT_OF_SYNC_RULE_ID,
+            message=(
+                f"source code last committed {newest:%Y-%m-%d %H:%M:%S} UTC, "
+                f"after README was last committed {updated:%Y-%m-%d %H:%M:%S} UTC"
+            ),
+            severity=_OUT_OF_SYNC_SEVERITY,
+        )
+    ]
+
+
 def run(
     repo: Path, config: CheckConfig | None = None, now: datetime | None = None
 ) -> list[Violation]:
@@ -287,8 +347,8 @@ def run(
 
     `config` filters rules via `enabled_rules` and skips docs matching `ignore_paths`.
     `None` config (default) preserves the pre-T25 behavior: all rules, no ignores.
-    The doc-age rule runs only when `config.staleness` is set, measured against
-    `now` (default: current time). Raises CheckError when a rule cannot run.
+    The doc-age and README-sync rules run only when `config.staleness` is set; age is
+    measured against `now` (default: current time). Raises CheckError when a rule cannot run.
     """
     repo = Path(repo)
     enabled = set(config.enabled_rules) if (config and config.enabled_rules is not None) else None
@@ -329,6 +389,7 @@ def run(
     violations.extend(
         _check_staleness(repo, docs, config, enabled, now or datetime.now(timezone.utc))
     )
+    violations.extend(_check_readme_sync(repo, config, enabled))
     return violations
 
 

@@ -75,17 +75,17 @@ Or copy `forerunner.config.yaml.example` to `forerunner.config.yaml` at the repo
 - `approaching_eol_threshold_months`: integer (default 6).
 - `ignore_patterns`: list of glob patterns.
 - `tasks.version_audit`: `enabled`, `stale_after_days`, `fetch_live_eol_data`.
-- `tasks.check`: `block_on` / `warn_on` severity lists, `enabled_rules` (allowlist of rule IDs; omit for all), `ignore_paths` (fnmatch globs of docs to skip), and `staleness` (opt-in doc-age rule, see below).
+- `tasks.check`: `block_on` / `warn_on` severity lists, `enabled_rules` (allowlist of rule IDs; omit for all), `ignore_paths` (fnmatch globs of docs to skip; also excluded from the source code that `RS2-readme-out-of-sync` looks at), and `staleness` (opt-in doc-age and README-sync rules, see below).
 
 ### How `block_on` and `warn_on` gate `forerunner check`
 
-Every check rule declares a severity (`HIGH`, `MEDIUM`, or `LOW`), and each violation carries the severity of the rule that produced it. The doc-age rule `RS1-stale-doc` is `MEDIUM`; every other built-in rule is `HIGH`.
+Every check rule declares a severity (`HIGH`, `MEDIUM`, or `LOW`), and each violation carries the severity of the rule that produced it. The doc-age rule `RS1-stale-doc` and the README-sync rule `RS2-readme-out-of-sync` are `MEDIUM`; every other built-in rule is `HIGH`.
 
 - `block_on` (default `[HIGH, MEDIUM]`): violations at these severities are printed with a `[BLOCK <severity>]` tag and make `forerunner check` exit 1.
 - `warn_on` (default `[LOW]`): violations at these severities are printed with a `[WARN <severity>]` tag but do not fail the run. When every violation is warn-tier, `forerunner check` exits 0.
 - Each of `HIGH`, `MEDIUM`, and `LOW` must appear in at least one list. A severity in neither list is rejected when the config loads, so it can never pass silently. If a severity appears in both lists, it blocks.
 
-With the default config, every built-in rule blocks. To report a severity without failing the build, move it to `warn_on` (for example `block_on: [HIGH]`, `warn_on: [MEDIUM, LOW]` makes the doc-age rule warn-only).
+With the default config, every built-in rule blocks. To report a severity without failing the build, move it to `warn_on` (for example `block_on: [HIGH]`, `warn_on: [MEDIUM, LOW]` makes those two rules warn-only).
 
 Exit codes: `0` means no blocking violations (warnings may still be printed), `1` means at least one `block_on` violation was found, and any other non-zero code (currently `2`) means the check could not run.
 
@@ -93,7 +93,7 @@ Invalid YAML, unknown severity levels, or a severity missing from both lists sur
 
 ### Flag stale docs with `staleness`
 
-`RS1-stale-doc` flags docs that have gone too long without an update. It is opt-in: without this block the rule does not run.
+`RS1-stale-doc` flags docs that have gone too long without an update. It is opt-in: without this block the rule does not run. The same block turns on [`RS2-readme-out-of-sync`](#flag-readme-when-code-has-moved-on).
 
 ```yaml
 tasks:
@@ -110,7 +110,7 @@ The doc's date is resolved in this order:
 2. The date of the last commit that touched it. Uncommitted edits do not count, so a pre-commit hook still sees the old date.
 3. Unknown, when there is no valid stamp and the doc is not in the current commit. Docs of unknown age are never flagged.
 
-**CI needs full history.** `actions/checkout` fetches only the latest commit by default, which makes every doc look freshly updated. With `staleness` configured and `RS1-stale-doc` enabled, `forerunner check` exits 2 on a shallow clone instead of passing. Set `fetch-depth: 0` on the checkout step of the workflow that runs the check or the composite action:
+**CI needs full history.** `actions/checkout` fetches only the latest commit by default, which makes every doc look freshly updated. With `staleness` configured and either rule enabled, `forerunner check` exits 2 on a shallow clone instead of passing. Set `fetch-depth: 0` on the checkout step of the workflow that runs the check or the composite action:
 
 ```yaml
 steps:
@@ -118,6 +118,20 @@ steps:
     with:
       fetch-depth: 0
 ```
+
+### Flag README when code has moved on
+
+`RS2-readme-out-of-sync` flags `README.md` when the newest commit touching source code is later than the last commit touching README. It runs whenever `staleness` is configured, needs full history in the same way, and ignores `stale_after_days`. If you set `enabled_rules`, add `RS2-readme-out-of-sync` to it to turn the rule on, or leave it out to run `RS1-stale-doc` alone.
+
+Both dates come from git, never from the `forerunner_updated` stamp, so committing a hand edit to README clears the violation. A commit that changes code and README together does not trigger it.
+
+Every file counts as source code except:
+
+- Markdown files at the repo root, everything under `docs/`, and any `README.md` in a subdirectory.
+- Everything under `.forerunner/`.
+- Paths matching `ignore_paths`. Add globs here for files README does not describe, such as `tests/*` or lockfiles. `*` also matches `/`.
+
+Uncommitted edits do not count. If you run the check as a pre-commit hook, the commit that updates README is still flagged; run it with `SKIP=forerunner-check git commit`, or move `MEDIUM` to `warn_on`.
 
 ## Generated Doc Frontmatter
 

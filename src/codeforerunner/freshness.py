@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from enum import Enum
@@ -150,7 +151,7 @@ def _stamp_date(doc: Path) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def _git_date(repo: Path, doc: Path) -> datetime | None:
+def git_date(repo: Path, doc: Path) -> datetime | None:
     """Return the committer date of the last commit touching doc, or None if not in HEAD."""
     rel = doc.relative_to(repo).as_posix()
     # A new doc at a previously deleted path would otherwise get the deletion's date.
@@ -167,12 +168,52 @@ def _git_date(repo: Path, doc: Path) -> datetime | None:
         "--",
         rel,
     )
-    if not out:
-        return None
+    return _from_epoch(out) if out else None
+
+
+def _from_epoch(seconds: str) -> datetime | None:
+    """Convert git's `%ct` output to a UTC datetime, or None if out of range."""
     try:
-        return datetime.fromtimestamp(int(out), tz=timezone.utc)
+        return datetime.fromtimestamp(int(seconds), tz=timezone.utc)
     except (ValueError, OverflowError, OSError):
         return None
+
+
+def newest_commit_after(
+    repo: Path, after: datetime, counts: Callable[[str], bool]
+) -> datetime | None:
+    """Return the date of the newest commit later than `after` that touches a counted path.
+
+    `counts` receives each changed path relative to repo. None means no such commit.
+    Like `git_date`, this is only meaningful on a full clone.
+    """
+    out = _git(
+        repo,
+        "log",
+        f"--max-age={int(after.timestamp()) + 1}",  # inclusive bound, whole seconds
+        "--no-show-signature",
+        "--no-follow",
+        "-c",  # list what a merge itself changed; by default merges list nothing
+        "--name-only",
+        "--no-renames",
+        "--relative",
+        "-z",
+        "--format=/%ct",  # changed paths are never absolute, so `/` marks a commit
+        "--",
+        ".",
+    )
+    newest: datetime | None = None
+    committed: datetime | None = None
+    for token in (out or "").split("\0"):
+        if token.startswith("/"):
+            committed = _from_epoch(token[1:])
+            continue
+        path = token.removeprefix("\n")  # git puts a newline before a commit's first path
+        if not path or committed is None or (newest is not None and committed <= newest):
+            continue
+        if counts(path):
+            newest = committed
+    return newest
 
 
 def resolve(repo: Path, doc: Path) -> Freshness:
@@ -184,7 +225,7 @@ def resolve(repo: Path, doc: Path) -> Freshness:
     stamped = _stamp_date(doc)
     if stamped is not None:
         return Freshness(FreshnessSource.STAMP, stamped)
-    committed = _git_date(repo, doc)
+    committed = git_date(repo, doc)
     if committed is not None:
         return Freshness(FreshnessSource.GIT, committed)
     return Freshness(FreshnessSource.UNKNOWN)

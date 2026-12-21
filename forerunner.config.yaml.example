@@ -16,5 +16,5 @@ tasks:
   check:
     block_on: [HIGH, MEDIUM]     # severity levels that fail the check (exit 1)
     warn_on: [LOW]               # severity levels printed as warnings (exit 0); every severity must be in one list
-    # staleness:                 # opt-in: flag docs untouched for longer than the window
+    # staleness:                 # opt-in: flag docs untouched for longer than the window, and README when source is newer
     #   stale_after_days: 90     # CI needs `fetch-depth: 0` on actions/checkout, or the check exits 2
