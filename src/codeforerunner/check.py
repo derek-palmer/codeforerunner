@@ -4,9 +4,15 @@ from __future__ import annotations
 import fnmatch
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
+from codeforerunner import freshness
 from codeforerunner.config import CheckConfig
+
+
+class CheckError(Exception):
+    """The check could not run, as opposed to running and finding drift."""
 
 
 @dataclass(frozen=True)
@@ -138,6 +144,8 @@ _VERSION_PIN_RE = re.compile(
 _PYPROJECT_VERSION_RE = re.compile(r'^version\s*=\s*"(\d+\.\d+\.\d+)"', re.MULTILINE)
 _CHANGELOG_FILENAME = "CHANGELOG.md"
 _VERSION_DRIFT_SEVERITY = "HIGH"
+_STALE_DOC_RULE_ID = "RS1-stale-doc"
+_STALE_DOC_SEVERITY = "MEDIUM"
 
 
 def _trigger_exists(repo: Path, patterns: tuple[str, ...]) -> bool:
@@ -228,11 +236,59 @@ def _check_version_drift(
     return violations
 
 
-def run(repo: Path, config: CheckConfig | None = None) -> list[Violation]:
+def _check_staleness(
+    repo: Path,
+    docs: list[Path],
+    config: CheckConfig | None,
+    enabled: set[str] | None,
+    now: datetime,
+) -> list[Violation]:
+    """Flag docs older than the configured window; docs of unknown age are never flagged."""
+    if config is None or config.staleness is None:
+        return []
+    if enabled is not None and _STALE_DOC_RULE_ID not in enabled:
+        return []
+    if freshness.is_shallow(repo):
+        raise CheckError(
+            "tasks.check.staleness needs full git history, but this is a shallow clone, "
+            "where every doc looks as new as the latest commit. In GitHub Actions, set "
+            "`fetch-depth: 0` on the actions/checkout step; "
+            "locally, run `git fetch --unshallow`."
+        )
+    window = config.staleness.stale_after_days
+    violations: list[Violation] = []
+    for doc in docs:
+        if _path_ignored(repo, doc, config.ignore_paths):
+            continue
+        resolved = freshness.resolve(repo, doc)
+        age = resolved.age_days(now)
+        if age is None or age <= window:
+            continue
+        violations.append(
+            Violation(
+                path=doc,
+                line=1,
+                rule_id=_STALE_DOC_RULE_ID,
+                message=(
+                    f"doc last updated {age} days ago "
+                    f"({resolved.updated:%Y-%m-%d}, from {resolved.source.value}), "
+                    f"exceeding stale_after_days {window}"
+                ),
+                severity=_STALE_DOC_SEVERITY,
+            )
+        )
+    return violations
+
+
+def run(
+    repo: Path, config: CheckConfig | None = None, now: datetime | None = None
+) -> list[Violation]:
     """Scan repo docs for drift; return list of violations.
 
     `config` filters rules via `enabled_rules` and skips docs matching `ignore_paths`.
     `None` config (default) preserves the pre-T25 behavior: all rules, no ignores.
+    The doc-age rule runs only when `config.staleness` is set, measured against
+    `now` (default: current time). Raises CheckError when a rule cannot run.
     """
     repo = Path(repo)
     enabled = set(config.enabled_rules) if (config and config.enabled_rules is not None) else None
@@ -270,6 +326,9 @@ def run(repo: Path, config: CheckConfig | None = None) -> list[Violation]:
                     )
 
     violations.extend(_check_version_drift(repo, docs, ignore_patterns, enabled))
+    violations.extend(
+        _check_staleness(repo, docs, config, enabled, now or datetime.now(timezone.utc))
+    )
     return violations
 
 

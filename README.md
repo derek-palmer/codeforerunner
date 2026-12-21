@@ -185,6 +185,7 @@ tasks:
 | `RI5-missing-python-package` | Doc shows `pip install codeforerunner` but `pyproject.toml` absent |
 | `RI7-missing-mcp` | Doc references `forerunner mcp-server` but `mcp_server.py` absent |
 | `RV1-version-drift` | Doc pins `codeforerunner==X.Y.Z` differing from current version |
+| `RS1-stale-doc` | Doc is older than `tasks.check.staleness.stale_after_days` (opt-in; CI needs a `fetch-depth: 0` checkout, see [Getting Started](docs/getting-started.md#flag-stale-docs-with-staleness)) |
 
 ## MCP Server
 

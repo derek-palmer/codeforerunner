@@ -37,6 +37,7 @@
 
 - The CLI is intentionally orchestration-only; resolution logic lives in `cmd_doc` and is reused by `cmd_init`, `cmd_scan`, and the MCP server's `resolve_bundle` helper.
 - `forerunner check` rules live in `src/codeforerunner/check.py` (`_RULES`). Adding a rule = appending a `_Rule` dataclass instance; the loader respects `tasks.check.enabled_rules` allowlists and `tasks.check.ignore_paths` globs. Inverse rules (`invert=True`) fire when the trigger file is absent.
+- Doc-age rule (`RS1`) runs only when `tasks.check.staleness` is set; dates come from `src/codeforerunner/freshness.py` (stamp, then git, then unknown; see `docs/adr/0003-freshness-resolution-order.md`). On a shallow clone it raises `CheckError` and `forerunner check` exits 2.
 - Version-pin drift rule (`RV1`) flags `codeforerunner==X.Y.Z` pins in docs that differ from `pyproject.toml`; skips `CHANGELOG.md`.
 - MCP state (`scan_called`) is seeded at startup from `.forerunner/scan.md` (relative to cwd / `repo_root`); if the artifact is present the gate is pre-satisfied for the lifetime of that process. Without the artifact, the gate resets on every new subprocess.
 - The installer refuses to overwrite a destination that exists without managed markers (V12) — surface this clearly when an install path aborts.

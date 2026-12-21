@@ -105,7 +105,11 @@ def cmd_check(args: argparse.Namespace) -> int:
         return 2
     if cfg is None:
         return 0
-    violations = _check.run(root, cfg.check)
+    try:
+        violations = _check.run(root, cfg.check)
+    except _check.CheckError as e:
+        print(f"forerunner check: could not run: {e}", file=sys.stderr)
+        return 2
     if not violations:
         return 0
     sys.stderr.write(_check.format_violations(violations, cfg.check) + "\n")
