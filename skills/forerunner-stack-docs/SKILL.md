@@ -30,3 +30,5 @@ Without CLI, get the prompt from:
 ## Output
 
 Stack-specific `docs/stack.md` covering: architecture decisions, key interfaces, configuration reference, data model, extension points. Format and depth matched to detected stack type. Append `## Gaps` for areas with insufficient source evidence.
+
+Begin the file with the freshness stamp frontmatter (`forerunner_updated: <ISO-8601 UTC timestamp>`, `forerunner_task: stack-docs`); replace an existing stamp in place, never add a second frontmatter block.

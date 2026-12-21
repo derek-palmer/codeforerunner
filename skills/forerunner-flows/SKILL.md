@@ -31,3 +31,5 @@ Without CLI, get the prompt from:
 ## Output
 
 `docs/flows.md` with one section per major flow. Each section: flow name, narrative description, step-by-step trace (actor → component → component), and a Mermaid sequence or flowchart diagram. Append `## Gaps` for flows with insufficient source evidence.
+
+Begin the file with the freshness stamp frontmatter (`forerunner_updated: <ISO-8601 UTC timestamp>`, `forerunner_task: flows`); replace an existing stamp in place, never add a second frontmatter block.

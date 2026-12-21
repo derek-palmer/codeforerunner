@@ -37,3 +37,5 @@ Title + one-line description · Stack table · Prerequisites · Setup (copy-past
 ## Output
 
 Write `README.md` to repo root. For existing files, produce a minimal reviewable diff. Append `## Gaps` for anything unverifiable.
+
+Begin the file with the freshness stamp frontmatter (`forerunner_updated: <ISO-8601 UTC timestamp>`, `forerunner_task: readme`); replace an existing stamp in place, never add a second frontmatter block.

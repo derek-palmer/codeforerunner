@@ -49,8 +49,16 @@ If a version is unpinned (latest, *, >=3.0), record as UNPINNED -- risk flag reg
 
 <!-- output: docs/version-audit.md -->
 
+Start the file with the freshness stamp below (see Freshness Stamp in output rules). If the file already has a stamp, replace it in place; never add a second frontmatter block or a duplicate `forerunner_updated` key.
+
+```yaml
+---
+forerunner_updated: YYYY-MM-DDTHH:MM:SSZ
+forerunner_task: version-audit
+---
+```
+
 # Version Audit
-Generated: YYYY-MM-DD
 _Re-run monthly or when versions change. Flagged as stale after 30 days._
 
 ## Summary

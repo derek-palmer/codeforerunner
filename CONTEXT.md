@@ -48,6 +48,10 @@ _Avoid_: Table of contents, docs section, doc links
 A task that creates or refreshes the instructions and domain vocabulary a coding agent needs before working in a repo. Agent Onboarding may create or update `CONTEXT.md` with conservative glossary terms inferred from stable repo evidence.
 _Avoid_: Init docs, setup docs
 
+**Freshness Stamp**:
+The `forerunner_updated` (ISO-8601 UTC timestamp) and `forerunner_task` (task name) keys a doc-writing task writes into the YAML frontmatter of the tracked doc it produces. It records when codeforerunner last generated the doc, not when it was last edited, and survives squash merges, rebases, `git mv`, and shallow checkouts. Regeneration replaces the stamp in place. Internal `.forerunner/` artifacts never carry it.
+_Avoid_: Generated date, timestamp header, last-modified
+
 ## Example Dialogue
 
 Dev: "Run arch-review on this repo."

@@ -31,3 +31,5 @@ Without CLI, get the prompt from:
 ## Output
 
 `AGENTS.md` at repo root with: project overview, build/test commands, repo structure, agent-specific guidance. Optionally produces per-agent overlays. Minimal diff when updating existing files.
+
+Begin the file with the freshness stamp frontmatter (`forerunner_updated: <ISO-8601 UTC timestamp>`, `forerunner_task: init-agent-onboarding`); replace an existing stamp in place, never add a second frontmatter block.
