@@ -27,6 +27,7 @@ Run `forerunner generate --prompt-only init-agent-onboarding` (or `forerunner in
 Without CLI, get the prompt from:
 - `src/codeforerunner/prompts/tasks/init-agent-onboarding.md`
 - `src/codeforerunner/prompts/system/base.md`
+- `src/codeforerunner/prompts/partials/output-rules.md`
 
 ## Output
 

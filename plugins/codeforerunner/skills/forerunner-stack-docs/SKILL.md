@@ -26,6 +26,7 @@ Without CLI, get the prompt from:
 - `src/codeforerunner/prompts/tasks/stack-docs.md`
 - `src/codeforerunner/prompts/system/base.md`
 - `src/codeforerunner/prompts/partials/stack-hints.md`
+- `src/codeforerunner/prompts/partials/output-rules.md`
 
 ## Output
 

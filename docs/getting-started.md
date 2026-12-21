@@ -26,7 +26,7 @@ Prompts are in `src/codeforerunner/prompts/` (source) or retrieved via `forerunn
 2. Read `partials/context-format.md` for context shape.
 3. Gather target repo file tree plus relevant config, manifest, entrypoint, and docs files.
 4. Run `tasks/scan.md` first.
-5. Feed the scan result into one downstream task prompt.
+5. Feed the scan result into one downstream task prompt. For tasks that write docs (readme, api-docs, diagrams, flows, stack-docs, version-audit, init-agent-onboarding), also include `partials/output-rules.md`.
 
 ## Example Flow
 

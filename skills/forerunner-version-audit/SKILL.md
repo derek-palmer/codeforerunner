@@ -26,6 +26,7 @@ Run `forerunner generate --prompt-only version-audit` — outputs the assembled 
 Without CLI, get the prompt from:
 - `src/codeforerunner/prompts/tasks/version-audit.md`
 - `src/codeforerunner/prompts/system/base.md`
+- `src/codeforerunner/prompts/partials/output-rules.md`
 
 ## Output
 
