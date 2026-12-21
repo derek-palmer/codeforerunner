@@ -19,6 +19,13 @@ class ConfigError(Exception):
 
 
 @dataclass(frozen=True)
+class StalenessConfig:
+    """Doc-age rule configuration: days a doc may go untouched before it is flagged."""
+
+    stale_after_days: int
+
+
+@dataclass(frozen=True)
 class CheckConfig:
     """Drift-check task configuration: severity gates and path filters."""
 
@@ -26,6 +33,7 @@ class CheckConfig:
     warn_on: tuple[str, ...] = ("LOW",)
     enabled_rules: tuple[str, ...] | None = None  # None = all rules enabled
     ignore_paths: tuple[str, ...] = ()
+    staleness: StalenessConfig | None = None  # None = doc-age rule does not run
 
 
 @dataclass(frozen=True)
@@ -70,6 +78,22 @@ def _coerce_str_tuple(value: Any, field_name: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _parse_staleness(raw: Any) -> StalenessConfig | None:
+    """Parse the opt-in tasks.check.staleness mapping; None when absent."""
+    if raw is None:
+        return None
+    _require_type(raw, dict, "tasks.check.staleness")
+    name = "tasks.check.staleness.stale_after_days"
+    # Required, so a misspelled key cannot silently leave the rule off.
+    if "stale_after_days" not in raw:
+        raise ConfigError(f"{name}: required when tasks.check.staleness is set")
+    days = raw["stale_after_days"]
+    # Not _to_int: it would read `true` as 1 day and truncate 3.8 to 3. bool is an int subclass.
+    if type(days) is not int or days <= 0:
+        raise ConfigError(f"{name}: must be a positive integer, got {days!r}")
+    return StalenessConfig(stale_after_days=days)
+
+
 def _parse_check(raw: Any) -> CheckConfig:
     """Parse the tasks.check mapping into a CheckConfig."""
     if raw is None:
@@ -103,6 +127,7 @@ def _parse_check(raw: Any) -> CheckConfig:
         warn_on=warn_on,
         enabled_rules=enabled_rules,
         ignore_paths=ignore_paths,
+        staleness=_parse_staleness(raw.get("staleness")),
     )
 
 

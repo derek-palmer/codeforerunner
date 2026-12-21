@@ -52,6 +52,10 @@ _Avoid_: Init docs, setup docs
 The `forerunner_updated` (ISO-8601 UTC timestamp) and `forerunner_task` (task name) keys a doc-writing task writes into the YAML frontmatter of the tracked doc it produces. It records when codeforerunner last generated the doc, not when it was last edited, and survives squash merges, rebases, `git mv`, and shallow checkouts. Regeneration replaces the stamp in place. Internal `.forerunner/` artifacts never carry it.
 _Avoid_: Generated date, timestamp header, last-modified
 
+**Doc Freshness**:
+The resolved answer to "when was this doc last updated?": the Freshness Stamp if present, else the doc's last commit date, else unknown. Unknown is a real outcome, not a zero date: a doc of unknown freshness is UNVERIFIABLE and is never reported as stale. Commit dates are only usable with full history, so the doc-age check rule refuses to run on a shallow clone. Filesystem mtime is never a source.
+_Avoid_: Modification time, last-modified date
+
 ## Example Dialogue
 
 Dev: "Run arch-review on this repo."
@@ -69,6 +73,10 @@ Domain expert: "Register it in the Task Registry so wrappers, skills, docs, and 
 Dev: "The README doesn't link the docs refresh just generated."
 
 Domain expert: "That is a stale Docs Index: check should mark README STALE, and the readme task — running last in refresh — rebuilds the index from what exists in `docs/`."
+
+Dev: "This doc has no stamp and was never committed. Is it stale?"
+
+Domain expert: "Its Doc Freshness is unknown, so it is UNVERIFIABLE: `forerunner check` stays quiet rather than guessing a date."
 
 Dev: "Make refresh ask before it rewrites docs."
 
