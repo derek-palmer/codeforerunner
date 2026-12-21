@@ -101,6 +101,12 @@ def test_stamp_formats(tmp_path, value, expected):
     assert resolve(tmp_path, doc) == Freshness(FreshnessSource.STAMP, expected)
 
 
+def test_stamp_in_a_crlf_checkout(tmp_path):
+    doc = tmp_path / "README.md"
+    doc.write_bytes(_stamp("2026-05-01T08:30:00Z").replace("\n", "\r\n").encode())
+    assert resolve(tmp_path, doc) == Freshness(FreshnessSource.STAMP, STAMPED)
+
+
 def test_git_fallback_uses_the_docs_own_last_commit(tmp_path):
     old = NOW - timedelta(days=90)
     doc = _commit(tmp_path, "docs/a.md", "# A\n", old)

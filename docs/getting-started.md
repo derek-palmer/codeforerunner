@@ -110,7 +110,7 @@ The doc's date is resolved in this order:
 2. The date of the last commit that touched it. Uncommitted edits do not count, so a pre-commit hook still sees the old date.
 3. Unknown, when there is no valid stamp and the doc is not in the current commit. Docs of unknown age are never flagged.
 
-**CI needs full history.** `actions/checkout` fetches only the latest commit by default, which makes every doc look freshly updated. With `staleness` configured, `forerunner check` exits 2 on a shallow clone instead of passing. Set `fetch-depth: 0` on the checkout step of the workflow that runs the check or the composite action:
+**CI needs full history.** `actions/checkout` fetches only the latest commit by default, which makes every doc look freshly updated. With `staleness` configured and `RS1-stale-doc` enabled, `forerunner check` exits 2 on a shallow clone instead of passing. Set `fetch-depth: 0` on the checkout step of the workflow that runs the check or the composite action:
 
 ```yaml
 steps:
