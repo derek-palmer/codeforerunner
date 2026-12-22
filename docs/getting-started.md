@@ -168,7 +168,7 @@ docs/api.md:1: [BLOCK MEDIUM] RS2-readme-out-of-sync: watched code last committe
 | Source | What it finds | Status |
 |--------|---------------|--------|
 | Rule engine | Doc age (`RS1-stale-doc`), docs behind their code (`RS2-readme-out-of-sync`), pattern drift, and version-pin drift | `STALE` |
-| Rule engine | Age of `docs/version-audit.md`, against `tasks.version_audit.stale_after_days` (default 30) | `STALE` or `CURRENT`; `MISSING` if there is no audit; no row if `tasks.version_audit.enabled` is false |
+| Rule engine | Age of `docs/version-audit.md`, against `tasks.version_audit.stale_after_days` (default 30) | `STALE` or `CURRENT`; `MISSING` if there is no audit; `UNVERIFIABLE` if its age or the window cannot be determined; no row if `tasks.version_audit.enabled` is false |
 | Rule engine | Docs whose freshness could not be resolved, docs with no commit to compare with their code, and `watch` globs that match no file | `UNVERIFIABLE` |
 | Agent judgment | Whether the text still matches the code: setup steps, env vars, endpoints, diagrams, undocumented or removed modules | Any |
 

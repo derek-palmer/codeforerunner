@@ -22,22 +22,31 @@ blocking findings, not a failed command; exit code 2 means `error` is set.
 | `findings[]`                | One row each, with the given `status`, `rule_id`, and `message`     |
 | `unresolved[]`              | One UNVERIFIABLE row each: a date rule could not judge the doc      |
 | `version_audit`             | One row with the given `status` and `message`; null means no row    |
-| `staleness_window_days`     | The configured doc-age window; null means not configured            |
-| `version_audit_window_days` | The configured version-audit window; null means it could not be read |
-| `configured`                | false means no `forerunner.config.yaml`, so no drift rules ran      |
+| `staleness_window_days`     | The doc-age window; null means not configured, or unknown if `error` says the config is invalid |
+| `version_audit_window_days` | The version-audit window; null means the config could not be read   |
+| `configured`                | false means no `forerunner.config.yaml`: no drift rules ran, and the version-audit window is the built-in default |
 | `error`                     | Non-null means the rules did not finish; quote it in the report     |
 
 A null `version_audit` means `tasks.version_audit.enabled` is false: write no row for it, and do not
 report a missing audit or recommend one.
+
+When `configured` is false, still copy the `version_audit` row: the audit is on by default, so a MISSING
+or STALE one is offered as usual. Label its window "default", not configured.
 
 Copy statuses and messages as given. Do not re-derive, soften, or drop them. When `error` is set,
 `findings` holds only what was found before the failure, so an empty list does not mean the docs
 are clean.
 
 If the command is unavailable or prints no JSON, say in the report that the rules did not run and
-do not estimate dates. An existing version audit is then UNVERIFIABLE. If `forerunner.config.yaml`
-sets `tasks.check.staleness`, so is every other existing doc. Take the windows from that file, or
-report them as unknown.
+do not estimate dates. Read `forerunner.config.yaml` yourself and mark as UNVERIFIABLE only what the
+engine would have dated:
+- An existing version audit, unless `tasks.version_audit.enabled` is false (then write no row for it).
+- If `tasks.check.staleness` is set, the other existing docs that an enabled date rule covers:
+  `RS1-stale-doc` covers every doc, `RS2-readme-out-of-sync` covers README and the docs under
+  `staleness.watch`. A rule is off when `tasks.check.enabled_rules` is set and omits it. Leave out docs
+  matching `tasks.check.ignore_paths`.
+
+Take the windows from that file, or report them as unknown.
 
 ## Step 2: Judge What the Engine Cannot
 1. README accuracy: do setup steps, env vars, and usage match current codebase?
@@ -82,7 +91,7 @@ Generated: YYYY-MM-DD
 Overall status: STALE
 Rule engine: ran (or "not configured", "did not finish: <error>", "unavailable")
 Doc-age window: <staleness_window_days> days (or "not configured", "unknown")
-Version-audit window: <version_audit_window_days> days (or "unknown")
+Version-audit window: <version_audit_window_days> days (add "(default)" when `configured` is false; or "unknown")
 
 | Document              | Status       | Source                               | Issue                                            |
 |-----------------------|--------------|--------------------------------------|--------------------------------------------------|
