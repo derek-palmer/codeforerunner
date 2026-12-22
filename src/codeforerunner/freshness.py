@@ -164,21 +164,28 @@ def _git_history(repo: Path, *args: str, stdin: str = "") -> str:
     return out
 
 
-def require_readable(repo: Path) -> None:
-    """Raise HistoryError if repo is a git repository that git cannot read."""
-    if _find_git_dir(repo) is not None and _git(repo, "rev-parse", "--git-dir") is None:
-        raise HistoryError(f"git could not read the history of {repo}")
+def has_commits(repo: Path) -> bool:
+    """Return False outside a git repository or before its first commit.
+
+    Raises HistoryError if repo is a git repository that git cannot read.
+    """
+    if _find_git_dir(repo) is None:
+        return False
+    _git_history(repo, "rev-parse", "--git-dir")
+    return _git(repo, "rev-parse", "--verify", "--quiet", "HEAD") is not None
 
 
 def git_date(repo: Path, doc: Path) -> datetime | None:
     """Return the committer date of the last commit touching doc, or None if not in HEAD.
 
-    Raises HistoryError when doc is in HEAD but git cannot read its history.
+    Raises HistoryError when git cannot tell, including outside a repo with commits.
     """
     rel = doc.relative_to(repo).as_posix()
     # A new doc at a previously deleted path would otherwise get the deletion's date.
     # Only a blob counts: the path may have been a directory in HEAD.
-    if _git(repo, "cat-file", "-t", f"HEAD:./{rel}") != "blob":
+    # `ls-tree` succeeds with no output for an absent path, so failure is never "absent".
+    entry = _git_history(repo, "ls-tree", "HEAD", "--", rel)
+    if entry.split()[1:2] != ["blob"]:
         return None
     out = _git_history(
         repo,

@@ -431,6 +431,27 @@ def test_sync_is_an_error_when_a_git_repo_cannot_be_read(tmp_path, monkeypatch):
         _out_of_sync(tmp_path)
 
 
+def test_sync_is_an_error_when_head_cannot_be_read(tmp_path):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
+    _commit(tmp_path, "a.py", "a\n", NOW)
+    tree = subprocess.run(
+        ["git", "-C", str(tmp_path), "rev-parse", "HEAD^{tree}"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    obj = tmp_path / ".git" / "objects" / tree[:2] / tree[2:]
+    obj.chmod(0o644)
+    obj.unlink()
+    with pytest.raises(check.CheckError, match="git history"):
+        _out_of_sync(tmp_path)
+    assert resolve(tmp_path, tmp_path / "README.md") == UNKNOWN
+
+
+def test_sync_is_quiet_before_the_first_commit(tmp_path):
+    _git(tmp_path, "init")
+    _write(tmp_path, "README.md", "# Doc\n")
+    assert _out_of_sync(tmp_path) == []
+
+
 def test_sync_is_quiet_outside_a_git_repo(tmp_path):
     _write(tmp_path, "README.md", "# Doc\n")
     assert _out_of_sync(tmp_path) == []

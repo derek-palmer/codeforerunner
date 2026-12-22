@@ -315,7 +315,8 @@ def _check_readme_sync(
     if not readme.is_file() or _path_ignored(repo, readme, config.ignore_paths):
         return []
     try:
-        freshness.require_readable(repo)
+        if not freshness.has_commits(repo):
+            return []
         updated = freshness.git_date(repo, readme)
         if updated is None:
             return []
