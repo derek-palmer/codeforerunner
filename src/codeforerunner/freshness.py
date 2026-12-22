@@ -37,6 +37,10 @@ _GIT_REPO_ENV = frozenset(
 )
 
 
+class HistoryError(Exception):
+    """Raised when git cannot read history, which is not the same as empty history."""
+
+
 class FreshnessSource(Enum):
     """Where a doc's resolved date came from."""
 
@@ -180,21 +184,30 @@ def _from_epoch(seconds: str) -> datetime | None:
         return None
 
 
+def _git_history(repo: Path, *args: str, stdin: str = "") -> str:
+    """Run a git history query; raise HistoryError if it fails, so failure never reads as empty."""
+    out = _git(repo, *args, stdin=stdin)
+    if out is None:
+        raise HistoryError(f"git could not read the history of {repo}")
+    return out
+
+
 def newest_commit_after(
     repo: Path, after: datetime, counts: Callable[[str], bool]
 ) -> datetime | None:
     """Return the date of the newest commit later than `after` that touches a counted path.
 
     `counts` receives each changed path relative to repo. None means no such commit.
-    Like `git_date`, this is only meaningful on a full clone.
+    Like `git_date`, this is only meaningful on a full clone. Raises HistoryError when
+    git fails.
     """
     # Filter dates here, not with `--since`: that stops at the first older commit, so one
     # skewed clock would hide newer commits behind it. (`--since-as-filter` needs git 2.37.)
-    history = _git(
+    history = _git_history(
         repo, "log", "--no-show-signature", "--no-follow", "--format=%H %ct", "--", "."
     )
     later: list[str] = []
-    for line in (history or "").splitlines():
+    for line in history.splitlines():
         sha, seconds = line.split()
         when = _from_epoch(seconds)
         if when is not None and when > after:
@@ -202,8 +215,8 @@ def newest_commit_after(
     if not later:
         return None
     # `-c` ignores `--relative` for merges, so take root-relative paths and strip the prefix.
-    prefix = _git(repo, "rev-parse", "--show-prefix") or ""
-    out = _git(
+    prefix = _git_history(repo, "rev-parse", "--show-prefix")
+    out = _git_history(
         repo,
         "-c",
         "diff.relative=false",
@@ -223,7 +236,7 @@ def newest_commit_after(
     )
     newest: datetime | None = None
     committed: datetime | None = None
-    for token in (out or "").split("\0"):
+    for token in out.split("\0"):
         if token.startswith("/"):
             committed = _from_epoch(token[1:])
             continue

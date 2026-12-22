@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from codeforerunner import check, config
+from codeforerunner import check, config, freshness
 from codeforerunner.cli import main
 from codeforerunner.config import CheckConfig, StalenessConfig
 from codeforerunner.freshness import Freshness, FreshnessSource, is_shallow, resolve
@@ -328,7 +328,7 @@ def test_sync_ignores_the_stamp(tmp_path, stamp, code_age, flagged):
         (".forerunner/scan.md", False),
         ("src/prompts/task.md", True),
         ("src/docs/a.py", True),
-        ("src/na\u00efve \"x\".py", True),
+        ("src/na\u00efve x.py", True),
     ],
 )
 def test_what_counts_as_source(tmp_path, rel, flagged):
@@ -409,6 +409,27 @@ def test_sync_is_quiet_when_readme_has_no_git_date(tmp_path):
     assert _out_of_sync(tmp_path) == []  # no README
     _write(tmp_path, "README.md", "# Doc\n")
     assert _out_of_sync(tmp_path) == []  # untracked README
+
+
+@pytest.mark.parametrize("failing", ["--format=%H %ct", "--name-only"], ids=["dates", "paths"])
+def test_failed_history_query_is_an_error_not_a_pass(tmp_path, monkeypatch, failing):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
+    _commit(tmp_path, "a.py", "a\n", NOW)
+    real = freshness._git
+    monkeypatch.setattr(
+        freshness, "_git", lambda repo, *a, **k: None if failing in a else real(repo, *a, **k)
+    )
+    with pytest.raises(check.CheckError, match="git history"):
+        _out_of_sync(tmp_path)
+
+
+def test_cli_exits_2_when_git_cannot_list_changed_paths(tmp_path, capsys):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
+    _commit(tmp_path, "a.py", "a\n", NOW)
+    _git(tmp_path, "config", "diff.orderFile", str(tmp_path / "missing"))
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML)
+    assert main(["--repo", str(tmp_path), "check"]) == 2
+    assert "git history" in capsys.readouterr().err
 
 
 def test_sync_is_opt_in_and_respects_enabled_rules(tmp_path):

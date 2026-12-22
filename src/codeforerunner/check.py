@@ -317,12 +317,18 @@ def _check_readme_sync(
     updated = freshness.git_date(repo, readme)
     if updated is None:
         return []
-    newest = freshness.newest_commit_after(
-        repo,
-        updated,
-        lambda rel: not _is_doc_path(rel)
-        and not _path_ignored(repo, repo / rel, config.ignore_paths),
-    )
+    try:
+        newest = freshness.newest_commit_after(
+            repo,
+            updated,
+            lambda rel: not _is_doc_path(rel)
+            and not _path_ignored(repo, repo / rel, config.ignore_paths),
+        )
+    except freshness.HistoryError as e:
+        raise CheckError(
+            f"{_OUT_OF_SYNC_RULE_ID} needs git history, but {e}. "
+            "Run `git log --name-only` there to see why."
+        ) from e
     if newest is None:
         return []
     # Times, not just dates: both commits often land on the same day.
