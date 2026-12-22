@@ -113,6 +113,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         error = f"invalid config: {e}"
     except _check.CheckError as e:
         error = f"could not run: {e}"
+        violations = e.violations
 
     if args.json:
         sys.stdout.write(json.dumps(_check.report(root, cfg, violations, error), indent=2) + "\n")

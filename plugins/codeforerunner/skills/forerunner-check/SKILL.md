@@ -14,13 +14,13 @@ User asks to: check docs, detect stale documentation, verify README accuracy, fi
 ## Collect this context
 
 - Rule-engine findings — run `forerunner check --json` and read the JSON on stdout (exit 1 means blocking findings, not a failed command)
-- Scan result — run fresh, not cached (run `/forerunner-scan` first)
+- Scan result — run fresh, not cached: run `/forerunner-scan` first and save the result to `.forerunner/scan.md`, or the CLI refuses the check task
 - Existing documentation files: `README.md`, `docs/*.md`
 - Git diff of changed files (for pre-commit mode)
 
 ## Execute
 
-Run `forerunner generate --prompt-only check` — outputs the assembled prompt bundle to stdout. Read this output and execute the documentation task it describes.
+Run `forerunner doc check` — outputs the assembled prompt bundle to stdout. Read this output and execute the documentation task it describes.
 
 Without CLI, get the prompt from the files below. The rules cannot run then: say so in the report, and do not estimate dates yourself.
 - `src/codeforerunner/prompts/tasks/check.md`
@@ -34,6 +34,8 @@ Without CLI, get the prompt from the files below. The rules cannot run then: say
 
 - Doc-age and out-of-sync findings are STALE, so the Refresh Gate offers them. Prose that still reads correctly does not cancel them.
 - Docs listed under `unresolved` are UNVERIFIABLE, never STALE or CURRENT. Mark your own findings on them UNVERIFIABLE too. UNVERIFIABLE docs are not offered for regeneration.
+- An audit whose `version_audit` row is UNVERIFIABLE is treated the same way, even when it is not under `unresolved`.
+- A null `version_audit` means `tasks.version_audit.enabled` is false: write no row, and do not report a missing audit.
 - The `version_audit` row is copied even when it is CURRENT and the audit has other findings; those decide the doc's status.
 
 ## Output

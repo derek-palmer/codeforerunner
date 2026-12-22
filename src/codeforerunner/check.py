@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -13,7 +14,14 @@ from codeforerunner.config import CONFIG_FILENAME, CheckConfig, ForerunnerConfig
 
 
 class CheckError(Exception):
-    """The check could not run, as opposed to running and finding drift."""
+    """The check could not run, as opposed to running and finding drift.
+
+    `violations` holds what earlier rules found before the failure.
+    """
+
+    def __init__(self, message: str, violations: Sequence[Violation] = ()) -> None:
+        super().__init__(message)
+        self.violations = list(violations)
 
 
 @dataclass(frozen=True)
@@ -419,7 +427,8 @@ def run(
     `config` filters rules via `enabled_rules` and skips docs matching `ignore_paths`.
     `None` config (default) preserves the pre-T25 behavior: all rules, no ignores.
     The doc-age and out-of-sync rules run only when `config.staleness` is set; age is
-    measured against `now` (default: current time). Raises CheckError when a rule cannot run.
+    measured against `now` (default: current time). Raises CheckError when a rule cannot run,
+    carrying what the earlier rules found.
     """
     repo = Path(repo)
     enabled = set(config.enabled_rules) if (config and config.enabled_rules is not None) else None
@@ -457,10 +466,14 @@ def run(
                     )
 
     violations.extend(_check_version_drift(repo, docs, ignore_patterns, enabled))
-    violations.extend(
-        _check_staleness(repo, docs, config, enabled, now or datetime.now(timezone.utc))
-    )
-    violations.extend(_check_out_of_sync(repo, config, enabled))
+    try:
+        violations.extend(
+            _check_staleness(repo, docs, config, enabled, now or datetime.now(timezone.utc))
+        )
+        violations.extend(_check_out_of_sync(repo, config, enabled))
+    except CheckError as e:
+        e.violations = violations
+        raise
     return violations
 
 
@@ -568,19 +581,25 @@ def report(
     audit_window = config.version_audit.stale_after_days if config else None
     staleness = config.check.staleness if config else None
 
-    version_audit = _version_audit_status(repo, audit_window, now or datetime.now(timezone.utc))
+    # None when the config turns the audit off: nothing should ask for one.
+    version_audit = (
+        None
+        if config and not config.version_audit.enabled
+        else _version_audit_status(repo, audit_window, now or datetime.now(timezone.utc))
+    )
+    audit_status = version_audit["status"] if version_audit else None
 
     unresolved = _unresolved_docs(repo, config.check if config else None, error)
     for v in violations:
         if v.rule_id in (_STALE_DOC_RULE_ID, _OUT_OF_SYNC_RULE_ID):
             unresolved.pop(v.path, None)
-    if version_audit["status"] == "STALE":
+    if audit_status == "STALE":
         unresolved.pop(repo / _VERSION_AUDIT_DOC, None)
 
     # A bad watch glob is reported against the config file. Regenerating a doc cannot fix
     # that; it only means the glob's code could not be compared.
     unverifiable = {repo / CONFIG_FILENAME, *unresolved}
-    if version_audit["status"] == "UNVERIFIABLE":
+    if audit_status == "UNVERIFIABLE":
         unverifiable.add(repo / _VERSION_AUDIT_DOC)
 
     return {

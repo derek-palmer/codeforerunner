@@ -67,3 +67,26 @@ def test_task_skill_copies_are_identical(skill):
     agents_copy = REPO / ".agents/skills" / skill / "SKILL.md"
     if agents_copy.is_file():
         assert agents_copy.read_bytes() == text
+
+
+def test_check_skill_uses_a_command_that_exists():
+    text = (SKILLS / "forerunner-check/SKILL.md").read_text(encoding="utf-8")
+    assert "forerunner generate" not in text
+    assert "forerunner doc check" in text
+
+
+@pytest.mark.parametrize("skill", ["forerunner-check", "forerunner-refresh"])
+def test_skill_saves_the_scan_that_the_scan_first_gate_needs(skill):
+    assert ".forerunner/scan.md" in (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", CHECK_SURFACES, ids=_id)
+def test_unverifiable_audit_row_overrides_agent_judgment(path):
+    text = " ".join(path.read_text(encoding="utf-8").split())
+    assert re.search(r"`version_audit` (row|status) is UNVERIFIABLE", text)
+
+
+@pytest.mark.parametrize("path", CHECK_SURFACES, ids=_id)
+def test_disabled_version_audit_is_not_offered(path):
+    text = path.read_text(encoding="utf-8")
+    assert "`tasks.version_audit.enabled`" in text

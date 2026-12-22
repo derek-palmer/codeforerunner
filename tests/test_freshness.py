@@ -983,3 +983,22 @@ def test_version_audit_age_never_affects_the_exit_code(tmp_path, capsys):
     assert report["version_audit"]["status"] == "STALE"
     assert main(["--repo", str(tmp_path), "check"]) == 0
     assert capsys.readouterr() == ("", "")
+
+
+def test_disabled_version_audit_has_no_row(tmp_path):
+    cfg = config.parse({"tasks": {"version_audit": {"enabled": False}}})
+    assert check.report(tmp_path, cfg, [], now=NOW)["version_audit"] is None
+    _write(tmp_path, "docs/version-audit.md", _stamp("2020-01-01T00:00:00Z"))
+    assert check.report(tmp_path, cfg, [], now=NOW)["version_audit"] is None
+
+
+def test_json_keeps_findings_made_before_a_later_rule_failed(tmp_path, capsys):
+    _write(tmp_path, "docs/api.md", _stamp("2020-01-01T00:00:00Z"))
+    _write(tmp_path, "docs/new.md", "# New\n")
+    _write(tmp_path, "forerunner.config.yaml", WATCH_YAML)  # RS2 fails: not a git repository
+    report = _json_report(tmp_path, capsys, 2)
+    assert "not a git repository" in report["error"]
+    assert [(f["path"], f["rule_id"], f["status"]) for f in report["findings"]] == [
+        ("docs/api.md", "RS1-stale-doc", "STALE")
+    ]
+    assert [u["path"] for u in report["unresolved"]] == ["docs/new.md"]

@@ -15,7 +15,7 @@ User asks to: update all docs, refresh documentation, sync docs with code, run a
 
 Run each step in order, processing the result before moving to the next:
 
-1. **Scan** — `forerunner doc scan` → capture YAML output as the scan result
+1. **Scan** — `forerunner doc scan` → follow the bundle, keep its YAML output as the scan result, and save it to `.forerunner/scan.md` (the CLI refuses the later steps without it)
 2. **Check** — `forerunner doc check` → follow the bundle: read the rule engine's findings from `forerunner check --json`, add your own judgment of the prose, and classify every doc as `CURRENT`, `STALE`, `MISSING`, or `UNVERIFIABLE`
 3. **Refresh Gate** — present the check report (what is stale, what is current, what is missing, what is unverifiable), then ask the user **once**, as a multi-select with all options pre-selected, which of the `STALE` and `MISSING` docs to regenerate. Offer each doc once if any of its rows is `STALE` or `MISSING`, whether the row came from the rule engine (including doc age and out-of-sync findings) or from agent judgment.
    - `UNVERIFIABLE` docs, including those whose freshness could not be resolved, appear in the report but are never offered for regeneration — note them as gaps.

@@ -21,14 +21,18 @@ blocking findings, not a failed command; exit code 2 means `error` is set.
 |-----------------------------|---------------------------------------------------------------------|
 | `findings[]`                | One row each, with the given `status`, `rule_id`, and `message`     |
 | `unresolved[]`              | One UNVERIFIABLE row each: a date rule could not judge the doc      |
-| `version_audit`             | One row with the given `status` and `message`                       |
+| `version_audit`             | One row with the given `status` and `message`; null means no row    |
 | `staleness_window_days`     | The configured doc-age window; null means not configured            |
 | `version_audit_window_days` | The configured version-audit window; null means it could not be read |
 | `configured`                | false means no `forerunner.config.yaml`, so no drift rules ran      |
 | `error`                     | Non-null means the rules did not finish; quote it in the report     |
 
+A null `version_audit` means `tasks.version_audit.enabled` is false: write no row for it, and do not
+report a missing audit or recommend one.
+
 Copy statuses and messages as given. Do not re-derive, soften, or drop them. When `error` is set,
-an empty `findings` list does not mean the docs are clean.
+`findings` holds only what was found before the failure, so an empty list does not mean the docs
+are clean.
 
 If the command is unavailable or prints no JSON, say in the report that the rules did not run and
 do not estimate dates. An existing version audit is then UNVERIFIABLE. If `forerunner.config.yaml`
