@@ -8,6 +8,8 @@ Requires scan result as input.
 - Existing README.md (if present)
 - Entry point file contents
 - Key module file contents (up to 10)
+- Top-level `docs/*.md` files currently on disk (title and opening section of each)
+- `ignore_patterns` from `forerunner.config.yaml` (if present)
 
 ## Required Sections
 1. Title + one-line description
@@ -21,8 +23,30 @@ Requires scan result as input.
 ## Conditional Sections (include if applicable)
 - Testing: if test framework detected
 - Deployment: if CI/CD or infra code present
-- Architecture: link to docs/diagrams.md if it exists
+- Documentation: if any top-level `docs/*.md` exists (see Docs Index)
 - Contributing: if library or open-source
+
+## Docs Index
+The `## Documentation` section lists every top-level `docs/*.md` on disk, generated and hand-written alike.
+Omit the section when `docs/` is absent or has no doc to list.
+
+- One bullet per doc: `- [Title](docs/file.md) — one-line description`. Take both from the doc's content.
+- List the files on disk now, not the scan result: docs may have been generated since the scan. Never link
+  a doc that does not exist yet, even if the check report recommends it.
+- Skip docs matching `ignore_patterns`.
+- Do not list files in `docs/` subdirectories.
+- Never link `.forerunner/` files; they are internal artifacts.
+
+Example:
+
+```markdown
+## Documentation
+
+- [Getting started](docs/getting-started.md) — install and first run
+- [Architecture diagrams](docs/diagrams.md) — system and data-flow diagrams
+- [Stack guide](docs/stack.md) — env setup, modules, env vars
+- [Version audit](docs/version-audit.md) — dependency EOL status
+```
 
 ## Rules
 - Never use placeholder text

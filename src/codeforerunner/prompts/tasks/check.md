@@ -11,6 +11,7 @@ still describes the actual behavior. Never work out a doc's age or compare commi
 - Rule-engine findings: the JSON printed by `forerunner check --json` (see Step 1)
 - Scan result (run fresh)
 - Existing documentation files (README.md, docs/*.md)
+- `ignore_patterns` from `forerunner.config.yaml` (if present); the JSON does not carry it, so read the file
 - Git diff of changed files (if running from pre-commit hook)
 
 ## Step 1: Read the Rule-Engine Findings
@@ -57,6 +58,9 @@ Take the windows from that file, or report them as unknown.
 3. Diagram accuracy: do documented flows/components match scan result?
 4. New modules: directories in scan result with no corresponding documentation?
 5. Removed modules: documentation referencing files that no longer exist?
+6. Docs Index accuracy: does README link every top-level `docs/*.md` on disk, except those matching
+   `ignore_patterns` in `forerunner.config.yaml`? An unlinked doc makes README STALE. So does a README
+   link to a `docs/` file that no longer exists. Report both against README.md, not the linked doc.
 
 ## Staleness Classification
 | Status       | Meaning                                               |

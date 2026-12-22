@@ -16,6 +16,7 @@ User asks to: check docs, detect stale documentation, verify README accuracy, fi
 - Rule-engine findings — run `forerunner check --json` and read the JSON on stdout (exit 1 means blocking findings, not a failed command)
 - Scan result — run fresh, not cached: run `/forerunner-scan` first and save the result to `.forerunner/scan.md`, or the CLI refuses the check task
 - Existing documentation files: `README.md`, `docs/*.md`
+- `ignore_patterns` from `forerunner.config.yaml` (if present); the rule-engine JSON does not carry it
 - Git diff of changed files (for pre-commit mode)
 
 ## Execute
@@ -30,7 +31,7 @@ Without CLI, get the prompt from the files below. The rules cannot run then: say
 
 **From the rule engine** (copy its findings, never re-derive them): doc age · docs out of sync with their code · version audit age, against the configured `tasks.version_audit.stale_after_days` · pattern and version-pin drift
 
-**Your judgment:** README accuracy · API docs accuracy · Diagram accuracy · Undocumented new modules · Docs referencing removed files
+**Your judgment:** README accuracy · API docs accuracy · Diagram accuracy · Undocumented new modules · Docs referencing removed files · Docs Index accuracy (README is STALE when a top-level `docs/*.md` not matching `ignore_patterns` is unlinked, or a `docs/` link points to a missing file)
 
 - Doc-age and out-of-sync findings are STALE, so the Refresh Gate offers them. Prose that still reads correctly does not cancel them.
 - Docs listed under `unresolved` are UNVERIFIABLE, never STALE or CURRENT. Mark your own findings on them UNVERIFIABLE too. UNVERIFIABLE docs are not offered for regeneration.
