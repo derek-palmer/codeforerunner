@@ -169,10 +169,16 @@ def has_commits(repo: Path) -> bool:
 
     Raises HistoryError if repo is a git repository that git cannot read.
     """
-    if _find_git_dir(repo) is None:
+    git_dir = _find_git_dir(repo)
+    if git_dir is None:
         return False
     _git_history(repo, "rev-parse", "--git-dir")
-    return _git(repo, "rev-parse", "--verify", "--quiet", "HEAD") is not None
+    if _git(repo, "rev-parse", "--verify", "--quiet", "HEAD") is not None:
+        return True
+    # A branch with no commits has no ref file; one that exists but does not resolve is broken.
+    if (git_dir / _git_history(repo, "symbolic-ref", "HEAD")).exists():
+        raise HistoryError(f"git could not read the history of {repo}")
+    return False
 
 
 def git_date(repo: Path, doc: Path) -> datetime | None:
@@ -184,7 +190,7 @@ def git_date(repo: Path, doc: Path) -> datetime | None:
     # A new doc at a previously deleted path would otherwise get the deletion's date.
     # Only a blob counts: the path may have been a directory in HEAD.
     # `ls-tree` succeeds with no output for an absent path, so failure is never "absent".
-    entry = _git_history(repo, "ls-tree", "HEAD", "--", rel)
+    entry = _git_history(repo, "--literal-pathspecs", "ls-tree", "HEAD", "--", rel)
     if entry.split()[1:2] != ["blob"]:
         return None
     out = _git_history(

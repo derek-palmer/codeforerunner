@@ -166,6 +166,16 @@ def test_unknown_when_a_new_doc_reuses_a_deleted_path(tmp_path):
     assert resolve(tmp_path, doc) == UNKNOWN
 
 
+def test_git_date_reads_a_name_with_glob_characters_literally(tmp_path):
+    old = NOW - timedelta(days=90)
+    doc = _commit(tmp_path, "docs/[a].md", "# A\n", old)
+    _commit(tmp_path, "docs/a.md", "# B\n", NOW)
+    assert resolve(tmp_path, doc) == Freshness(FreshnessSource.GIT, old)
+    _git(tmp_path, "rm", "docs/[[]a].md")
+    _git(tmp_path, "commit", "-m", "drop")
+    assert resolve(tmp_path, _write(tmp_path, "docs/[a].md", "# New\n")) == UNKNOWN
+
+
 def test_unknown_when_a_new_doc_replaces_a_tracked_directory(tmp_path):
     inner = _commit(tmp_path, "docs/guide.md/part.md", "# Part\n", NOW - timedelta(days=90))
     inner.unlink()
@@ -444,6 +454,14 @@ def test_sync_is_an_error_when_head_cannot_be_read(tmp_path):
     with pytest.raises(check.CheckError, match="git history"):
         _out_of_sync(tmp_path)
     assert resolve(tmp_path, tmp_path / "README.md") == UNKNOWN
+
+
+def test_sync_is_an_error_when_the_current_branch_is_broken(tmp_path):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
+    _git(tmp_path, "checkout", "-b", "topic")
+    (tmp_path / ".git" / "refs" / "heads" / "topic").write_text("garbage\n")
+    with pytest.raises(check.CheckError, match="git history"):
+        _out_of_sync(tmp_path)
 
 
 def test_sync_is_quiet_before_the_first_commit(tmp_path):
