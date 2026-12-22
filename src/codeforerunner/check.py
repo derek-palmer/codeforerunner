@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from codeforerunner import freshness
-from codeforerunner.config import CheckConfig
+from codeforerunner.config import CONFIG_FILENAME, CheckConfig
 
 
 class CheckError(Exception):
@@ -146,8 +146,10 @@ _CHANGELOG_FILENAME = "CHANGELOG.md"
 _VERSION_DRIFT_SEVERITY = "HIGH"
 _STALE_DOC_RULE_ID = "RS1-stale-doc"
 _STALE_DOC_SEVERITY = "MEDIUM"
+# Named for README, its first subject; kept stable because `enabled_rules` lists IDs.
 _OUT_OF_SYNC_RULE_ID = "RS2-readme-out-of-sync"
 _OUT_OF_SYNC_SEVERITY = "MEDIUM"
+_README = "README.md"
 
 
 def _trigger_exists(repo: Path, patterns: tuple[str, ...]) -> bool:
@@ -299,53 +301,89 @@ def _is_doc_path(rel: str) -> bool:
     return path.parts[0] in ("docs", ".forerunner") or path.name.lower() == "readme.md"
 
 
-def _check_readme_sync(
+def _check_out_of_sync(
     repo: Path, config: CheckConfig | None, enabled: set[str] | None
 ) -> list[Violation]:
-    """Flag README when source code was committed after README's own last commit.
+    """Flag docs whose code was committed after the doc's own last commit.
 
-    Git dates only: a hand edit resyncs README without touching its stamp.
+    A doc's code is its `staleness.watch` globs. README without an entry is compared
+    against all source code; any other doc without one is not checked. A glob that matches
+    no tracked file is flagged too, since it would leave the doc checked against nothing.
+
+    Git dates only: a hand edit resyncs a doc without touching its stamp.
     """
     if config is None or config.staleness is None:
         return []
     if enabled is not None and _OUT_OF_SYNC_RULE_ID not in enabled:
         return []
     _require_full_history(repo)
-    readme = repo / "README.md"
-    if not readme.is_file() or _path_ignored(repo, readme, config.ignore_paths):
-        return []
+    watch = config.staleness.watch
+    docs = [
+        rel
+        for rel in dict.fromkeys((_README, *watch))
+        if (repo / rel).is_file() and not _path_ignored(repo, repo / rel, config.ignore_paths)
+    ]
+    violations: list[Violation] = []
     try:
-        if not freshness.has_commits(repo):
+        if not docs or not freshness.has_commits(repo):
             return []
-        updated = freshness.git_date(repo, readme)
-        if updated is None:
-            return []
-        newest = freshness.newest_commit_after(
-            repo,
-            updated,
-            lambda rel: not _is_doc_path(rel)
-            and not _path_ignored(repo, repo / rel, config.ignore_paths),
-        )
+        for rel in docs:
+            violations.extend(_check_doc_sync(repo, rel, watch.get(rel), config.ignore_paths))
     except freshness.HistoryError as e:
         raise CheckError(
             f"{_OUT_OF_SYNC_RULE_ID} needs git history, but {e}. "
             "Run `git log --name-only` there to see why."
         ) from e
-    if newest is None:
-        return []
-    # Times, not just dates: both commits often land on the same day.
-    return [
+    return violations
+
+
+def _check_doc_sync(
+    repo: Path, rel: str, globs: tuple[str, ...] | None, ignore_paths: tuple[str, ...]
+) -> list[Violation]:
+    """Compare one doc against its globs, or against all source code when globs is None."""
+    violations = [
         Violation(
-            path=readme,
+            path=repo / CONFIG_FILENAME,
             line=1,
             rule_id=_OUT_OF_SYNC_RULE_ID,
             message=(
-                f"source code last committed {newest:%Y-%m-%d %H:%M:%S} UTC, "
-                f"after README was last committed {updated:%Y-%m-%d %H:%M:%S} UTC"
+                f"tasks.check.staleness.watch: glob {glob!r} for {rel} matches no tracked "
+                "files; fix the glob, or remove it if the code is gone"
             ),
             severity=_OUT_OF_SYNC_SEVERITY,
         )
+        for glob in globs or ()
+        if not freshness.matches_tracked_file(repo, glob)
     ]
+    updated = freshness.git_date(repo, repo / rel)
+    if updated is None:
+        return violations
+    if globs is None:
+        code = "source code"
+        newest = freshness.newest_commit_after(
+            repo,
+            updated,
+            lambda path: not _is_doc_path(path)
+            and not _path_ignored(repo, repo / path, ignore_paths),
+        )
+    else:
+        code = "watched code"
+        newest = freshness.newest_commit_after(repo, updated, globs=globs)
+    if newest is not None:
+        # Times, not just dates: both commits often land on the same day.
+        violations.append(
+            Violation(
+                path=repo / rel,
+                line=1,
+                rule_id=_OUT_OF_SYNC_RULE_ID,
+                message=(
+                    f"{code} last committed {newest:%Y-%m-%d %H:%M:%S} UTC, "
+                    f"after {rel} was last committed {updated:%Y-%m-%d %H:%M:%S} UTC"
+                ),
+                severity=_OUT_OF_SYNC_SEVERITY,
+            )
+        )
+    return violations
 
 
 def run(
@@ -355,7 +393,7 @@ def run(
 
     `config` filters rules via `enabled_rules` and skips docs matching `ignore_paths`.
     `None` config (default) preserves the pre-T25 behavior: all rules, no ignores.
-    The doc-age and README-sync rules run only when `config.staleness` is set; age is
+    The doc-age and out-of-sync rules run only when `config.staleness` is set; age is
     measured against `now` (default: current time). Raises CheckError when a rule cannot run.
     """
     repo = Path(repo)
@@ -397,7 +435,7 @@ def run(
     violations.extend(
         _check_staleness(repo, docs, config, enabled, now or datetime.now(timezone.utc))
     )
-    violations.extend(_check_readme_sync(repo, config, enabled))
+    violations.extend(_check_out_of_sync(repo, config, enabled))
     return violations
 
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from enum import Enum
@@ -214,19 +214,37 @@ def _from_epoch(seconds: str) -> datetime | None:
         return None
 
 
+def _glob_pathspec(glob: str) -> str:
+    """Return the pathspec for a glob relative to repo: `*` stops at `/`, `**` spans it."""
+    return f":(glob){glob}"
+
+
+def matches_tracked_file(repo: Path, glob: str) -> bool:
+    """Return True if glob matches a file in the index. Raises HistoryError when git fails.
+
+    The index, not the working tree: an untracked match has no commits to compare against.
+    """
+    return bool(_git_history(repo, "ls-files", "--", _glob_pathspec(glob)))
+
+
 def newest_commit_after(
-    repo: Path, after: datetime, counts: Callable[[str], bool]
+    repo: Path,
+    after: datetime,
+    counts: Callable[[str], bool] = lambda _: True,
+    globs: Sequence[str] = (".",),
 ) -> datetime | None:
     """Return the date of the newest commit later than `after` that touches a counted path.
 
-    `counts` receives each changed path relative to repo. None means no such commit.
+    A path counts if it matches one of `globs` (default: every path) and `counts` accepts
+    it; `counts` receives the path relative to repo. None means no such commit.
     Like `git_date`, this is only meaningful on a full clone. Raises HistoryError when
     git fails.
     """
+    pathspecs = [_glob_pathspec(glob) for glob in globs]
     # Filter dates here, not with `--since`: that stops at the first older commit, so one
     # skewed clock would hide newer commits behind it. (`--since-as-filter` needs git 2.37.)
     history = _git_history(
-        repo, "log", "--no-show-signature", "--no-follow", "--format=%H %ct", "--", "."
+        repo, "log", "--no-show-signature", "--no-follow", "--format=%H %ct", "--", *pathspecs
     )
     later: list[str] = []
     for line in history.splitlines():
@@ -253,7 +271,7 @@ def newest_commit_after(
         "-z",
         "--format=/%ct",  # changed paths are never absolute, so `/` marks a commit
         "--",
-        ".",
+        *pathspecs,
         stdin="\n".join(later),
     )
     newest: datetime | None = None

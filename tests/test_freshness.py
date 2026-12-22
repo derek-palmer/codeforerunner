@@ -1,4 +1,4 @@
-"""Freshness resolver (stamp > git > unknown) and the RS1 doc-age and RS2 README-sync rules."""
+"""Freshness resolver (stamp > git > unknown) and the RS1 doc-age and RS2 out-of-sync rules."""
 from __future__ import annotations
 
 import os
@@ -78,8 +78,9 @@ def _stale(repo: Path, days: int = 30, **kwargs) -> list[check.Violation]:
     return [v for v in check.run(repo, cfg, now=NOW) if v.rule_id == "RS1-stale-doc"]
 
 
-def _out_of_sync(repo: Path, **kwargs) -> list[check.Violation]:
-    cfg = CheckConfig(staleness=StalenessConfig(stale_after_days=30), **kwargs)
+def _out_of_sync(repo: Path, watch=None, **kwargs) -> list[check.Violation]:
+    staleness = StalenessConfig(stale_after_days=30, watch=watch or {})
+    cfg = CheckConfig(staleness=staleness, **kwargs)
     return [v for v in check.run(repo, cfg, now=NOW) if v.rule_id == "RS2-readme-out-of-sync"]
 
 
@@ -500,6 +501,116 @@ def test_cli_shallow_clone_with_only_the_sync_rule_exits_2(tmp_path, capsys):
     assert "fetch-depth: 0" in capsys.readouterr().err
 
 
+# ── RS2 watch globs ───────────────────────────────────────────────────────────
+
+ROUTES = {"docs/api.md": ("src/**/routes/**",)}
+
+
+@pytest.mark.parametrize(
+    "rel,flagged",
+    [
+        ("src/routes/a.py", True),
+        ("src/app/v1/routes/x/a.py", True),
+        ("src/build.py", False),
+        ("docs/other.md", False),
+    ],
+)
+def test_watched_doc_is_compared_against_its_own_globs_only(tmp_path, rel, flagged):
+    _commit(tmp_path, "src/routes/first.py", "a\n", NOW - 3 * HOUR)
+    doc = _commit(tmp_path, "docs/api.md", "# API\n", NOW - 2 * HOUR)
+    _commit(tmp_path, rel, "x\n", NOW - HOUR)
+    vs = _out_of_sync(tmp_path, ROUTES)
+    assert [v.path for v in vs] == ([doc] if flagged else [])
+    if flagged:
+        assert vs[0].severity == "MEDIUM"
+        assert "11:00:00 UTC, after docs/api.md was last committed 2026-06-30 10:00:00" in vs[0].message
+
+
+def test_watched_doc_updated_after_its_code_is_in_sync(tmp_path):
+    _commit(tmp_path, "src/routes/a.py", "a\n", NOW - HOUR)
+    _commit(tmp_path, "docs/api.md", "# API\n", NOW)
+    assert _out_of_sync(tmp_path, ROUTES) == []
+
+
+def test_any_of_several_globs_can_flag_a_watched_doc(tmp_path):
+    _commit(tmp_path, "src/config.py", "a\n", NOW - 3 * HOUR)
+    _commit(tmp_path, "docs/stack.md", "# Stack\n", NOW - 2 * HOUR)
+    _commit(tmp_path, "pyproject.toml", "x\n", NOW)
+    assert len(_out_of_sync(tmp_path, {"docs/stack.md": ("src/**/config*", "pyproject.toml")})) == 1
+
+
+def test_deleting_watched_code_flags_the_doc(tmp_path):
+    _commit(tmp_path, "src/routes/a.py", "a\n", NOW - 3 * HOUR)
+    _commit(tmp_path, "src/routes/b.py", "b\n", NOW - 3 * HOUR)
+    doc = _commit(tmp_path, "docs/api.md", "# API\n", NOW - HOUR)
+    _git(tmp_path, "rm", "src/routes/b.py")
+    _git(tmp_path, "commit", "-m", "drop")
+    assert [v.path for v in _out_of_sync(tmp_path, ROUTES)] == [doc]
+
+
+def test_doc_without_a_watch_entry_is_not_checked_for_sync(tmp_path):
+    old = _commit(tmp_path, "docs/guide.md", "# Guide\n", NOW - timedelta(days=90))
+    _commit(tmp_path, "docs/api.md", "# API\n", NOW - timedelta(days=90))
+    _commit(tmp_path, "src/routes/a.py", "a\n", NOW)
+    assert [v.path.name for v in _out_of_sync(tmp_path, ROUTES)] == ["api.md"]
+    assert old in [v.path for v in _stale(tmp_path)]  # the age rule still applies
+
+
+def test_readme_keeps_its_default_unless_watch_overrides_it(tmp_path):
+    _commit(tmp_path, "src/routes/a.py", "a\n", NOW - 3 * HOUR)
+    readme = _commit(tmp_path, "README.md", "# Doc\n", NOW - 2 * HOUR)
+    _commit(tmp_path, "docs/api.md", "# API\n", NOW - HOUR)
+    _commit(tmp_path, "src/build.py", "b\n", NOW - HOUR)
+    assert [v.path for v in _out_of_sync(tmp_path, ROUTES)] == [readme]
+    override = {"README.md": ("src/routes/*",)}
+    assert _out_of_sync(tmp_path, override) == []
+    _commit(tmp_path, "src/routes/b.py", "b\n", NOW)
+    (v,) = _out_of_sync(tmp_path, override)
+    assert (v.path, "watched code" in v.message) == (readme, True)
+
+
+@pytest.mark.parametrize("untracked", [False, True])
+def test_glob_matching_no_tracked_file_is_reported(tmp_path, untracked):
+    _commit(tmp_path, "src/routes/a.py", "a\n", NOW - HOUR)
+    _commit(tmp_path, "docs/api.md", "# API\n", NOW)
+    if untracked:
+        _write(tmp_path, "src/handler/a.py", "a\n")
+    watch = {"docs/api.md": ("src/routes/**", "src/handler/**")}
+    (v,) = _out_of_sync(tmp_path, watch)
+    assert (v.path.name, v.severity) == ("forerunner.config.yaml", "MEDIUM")
+    assert "'src/handler/**' for docs/api.md matches no tracked files" in v.message
+
+
+def test_unmatched_glob_does_not_hide_drift_in_the_others(tmp_path):
+    _commit(tmp_path, "docs/api.md", "# API\n", NOW - HOUR)
+    _commit(tmp_path, "src/routes/a.py", "a\n", NOW)
+    vs = _out_of_sync(tmp_path, {"docs/api.md": ("nope/**", "src/routes/**")})
+    assert [v.path.name for v in vs] == ["forerunner.config.yaml", "api.md"]
+
+
+def test_unmatched_glob_is_reported_for_an_uncommitted_doc(tmp_path):
+    _commit(tmp_path, "a.py", "a\n", NOW)
+    _write(tmp_path, "docs/api.md", "# API\n")
+    assert len(_out_of_sync(tmp_path, ROUTES)) == 1
+
+
+def test_ignore_paths_skips_a_watched_doc_but_not_its_globs(tmp_path):
+    _commit(tmp_path, "docs/testing.md", "# Tests\n", NOW - HOUR)
+    _commit(tmp_path, "tests/a.py", "a\n", NOW)
+    watch = {"docs/testing.md": ("tests/**",)}
+    assert len(_out_of_sync(tmp_path, watch, ignore_paths=("tests/*",))) == 1
+    assert _out_of_sync(tmp_path, watch, ignore_paths=("docs/*",)) == []
+
+
+def test_watch_globs_are_relative_to_a_subdirectory_repo(tmp_path):
+    _commit(tmp_path, "pkg/src/routes/a.py", "a\n", NOW - 3 * HOUR)
+    _commit(tmp_path, "pkg/docs/api.md", "# API\n", NOW - 2 * HOUR)
+    _commit(tmp_path, "src/routes/a.py", "a\n", NOW - HOUR)
+    assert _out_of_sync(tmp_path / "pkg", ROUTES) == []
+    _commit(tmp_path, "pkg/src/routes/b.py", "b\n", NOW)
+    assert len(_out_of_sync(tmp_path / "pkg", ROUTES)) == 1
+
+
 # ── CLI ───────────────────────────────────────────────────────────────────────
 
 
@@ -566,3 +677,74 @@ def test_config_parses_stale_after_days():
 def test_config_rejects_bad_staleness(staleness):
     with pytest.raises(config.ConfigError, match=r"tasks\.check\.staleness\.stale_after_days"):
         config.parse({"tasks": {"check": {"staleness": staleness}}})
+
+
+def _parse_watch(watch):
+    staleness = {"stale_after_days": 45, "watch": watch}
+    return config.parse({"tasks": {"check": {"staleness": staleness}}}).check.staleness.watch
+
+
+def test_config_parses_watch():
+    assert _parse_watch(None) == {}
+    assert _parse_watch({"./README.md": ["src/**"], "docs/a.md": ["a", "b/*"]}) == {
+        "README.md": ("src/**",),
+        "docs/a.md": ("a", "b/*"),
+    }
+
+
+@pytest.mark.parametrize(
+    "watch",
+    [
+        ["docs/a.md"],
+        {1: ["src/**"]},
+        {"docs/a.md": "src/**"},
+        {"docs/a.md": [1]},
+        {"docs/a.md": []},
+        {"docs/a.md": None},
+        {"docs/a.md": [""]},
+        {"docs/a.md": ["/src/**"]},
+        {"docs/a.md": ["../src/**"]},
+        {"/docs/a.md": ["src/**"]},
+        {"../a.md": ["src/**"]},
+        {"README.md": ["a"], "./README.md": ["b"]},
+    ],
+    ids=[
+        "not-a-mapping",
+        "key-not-a-string",
+        "globs-not-a-list",
+        "glob-not-a-string",
+        "no-globs",
+        "null-globs",
+        "empty-glob",
+        "absolute-glob",
+        "glob-outside-repo",
+        "absolute-doc",
+        "doc-outside-repo",
+        "duplicate-doc",
+    ],
+)
+def test_config_rejects_bad_watch(watch):
+    with pytest.raises(config.ConfigError, match=r"tasks\.check\.staleness\.watch"):
+        _parse_watch(watch)
+
+
+WATCH_YAML = STALENESS_YAML + "      watch:\n        docs/api.md: ['src/**']\n"
+
+
+def test_config_load_rejects_a_watch_key_naming_a_missing_doc(tmp_path, capsys):
+    _write(tmp_path, "forerunner.config.yaml", WATCH_YAML)
+    with pytest.raises(config.ConfigError, match="no such doc: 'docs/api.md'"):
+        config.load_from_repo(tmp_path)
+    assert main(["--repo", str(tmp_path), "check"]) == 2
+    assert "docs/api.md" in capsys.readouterr().err
+    _write(tmp_path, "docs/api.md", "# API\n")
+    assert config.load_from_repo(tmp_path).check.staleness.watch == {"docs/api.md": ("src/**",)}
+
+
+def test_cli_blocks_on_a_watched_doc_that_is_out_of_sync(tmp_path, capsys):
+    now = datetime.now(timezone.utc)
+    _commit(tmp_path, "docs/api.md", "# API\n", now - HOUR)
+    _commit(tmp_path, "src/a.py", "a\n", now)
+    _write(tmp_path, "forerunner.config.yaml", WATCH_YAML)
+    assert main(["--repo", str(tmp_path), "check"]) == 1
+    assert "docs/api.md:1: [BLOCK MEDIUM] RS2-readme-out-of-sync" in capsys.readouterr().err
