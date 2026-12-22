@@ -78,7 +78,10 @@ def test_skill_uses_only_commands_that_exist(path):
             assert (PROMPTS / f"{args.task}.md").is_file(), command
 
 
-@pytest.mark.parametrize("skill", ["forerunner-check", "forerunner-refresh", "forerunner-scan"])
+@pytest.mark.parametrize("skill", [
+    "forerunner-changelog", "forerunner-check", "forerunner-refresh", "forerunner-review",
+    "forerunner-scan", "forerunner-version-audit",
+])
 def test_skill_saves_the_scan_that_the_scan_first_gate_needs(skill):
     assert ".forerunner/scan.md" in (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
 

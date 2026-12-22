@@ -19,7 +19,7 @@ User asks to: review docs impact, summarize documentation changes, check what do
 
 ## Execute
 
-Run `forerunner doc review` — outputs the assembled prompt bundle to stdout. Read this output and execute the documentation task it describes.
+Run `forerunner doc review` — outputs the assembled prompt bundle to stdout. Read this output and execute the documentation task it describes. If the CLI refuses with `scan-first required`, run `/forerunner-scan` first and save its result to `.forerunner/scan.md`.
 
 Without CLI, get the prompt from:
 - `src/codeforerunner/prompts/tasks/review.md`
