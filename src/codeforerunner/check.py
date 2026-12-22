@@ -325,8 +325,16 @@ def _check_out_of_sync(
     ]
     violations: list[Violation] = []
     try:
-        if not docs or not freshness.in_git_repo(repo):
+        if not docs:
             return []
+        if not freshness.in_git_repo(repo):
+            watched = [rel for rel in docs if rel in watch]
+            if not watched:
+                return []
+            raise CheckError(
+                "tasks.check.staleness.watch cannot be checked for "
+                f"{', '.join(watched)}: {repo} is not a git repository"
+            )
         has_commits = freshness.has_commits(repo)
         for rel in docs:
             globs = watch.get(rel)

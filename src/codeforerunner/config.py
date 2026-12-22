@@ -112,9 +112,16 @@ def _parse_watch(raw: Any) -> dict[str, tuple[str, ...]]:
     watch: dict[str, tuple[str, ...]] = {}
     for key, value in raw.items():
         _require_type(key, str, f"{name} key {key!r}")
-        # Windows rules cover POSIX ones too, so a key is safe to join to the repo anywhere.
-        _require_repo_relative(key, f"{name} key", PureWindowsPath)
+        # On Windows a backslash would give one doc two spellings that never compare equal.
+        if "\\" in key:
+            raise ConfigError(f"{name} key: use forward slashes, got {key!r}")
         doc = PurePosixPath(key).as_posix()
+        # Windows rules cover POSIX ones too, so a key is safe to join to the repo anywhere.
+        # Check the normalized form as well: dropping `./` from `./D:/a.md` exposes a drive.
+        for form in (key, doc):
+            _require_repo_relative(form, f"{name} key", PureWindowsPath)
+        if doc == ".":
+            raise ConfigError(f"{name} key: expected a file path, got {key!r}")
         if doc in watch:
             raise ConfigError(f"{name}: {doc!r} is listed more than once")
         globs = _coerce_str_tuple(value, f"{name}[{doc!r}]")

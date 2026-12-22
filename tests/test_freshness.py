@@ -604,6 +604,15 @@ def test_unmatched_glob_is_reported_before_the_first_commit(tmp_path):
     assert _out_of_sync(tmp_path, ROUTES) == []
 
 
+def test_watch_outside_a_git_repo_is_an_error_not_a_pass(tmp_path):
+    _write(tmp_path, "README.md", "# Doc\n")
+    _write(tmp_path, "docs/api.md", "# API\n")
+    with pytest.raises(check.CheckError, match="docs/api.md.*not a git repository"):
+        _out_of_sync(tmp_path, {"docs/api.md": ("src/typo/**",)})
+    assert _out_of_sync(tmp_path) == []  # the README default stays quiet
+    assert _out_of_sync(tmp_path, ROUTES, ignore_paths=("docs/*",)) == []
+
+
 @pytest.mark.parametrize("mode", ["LITERAL", "GLOB", "NOGLOB", "ICASE"])
 def test_sync_ignores_inherited_pathspec_settings(tmp_path, monkeypatch, mode):
     _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
@@ -737,6 +746,10 @@ def test_config_parses_watch():
         {"C:/other/README.md": ["src/**"]},
         {"C:README.md": ["src/**"]},
         {"..\\README.md": ["src/**"]},
+        {".\\README.md": ["src/**"]},
+        {"docs\\api.md": ["src/**"]},
+        {"./D:/docs/api.md": ["src/**"]},
+        {".": ["src/**"]},
         {"docs/a\0.md": ["src/**"]},
         {"docs/a.md": ["src/\0**"]},
         {"docs/a.md": ["src/\ud800**"]},
@@ -757,6 +770,10 @@ def test_config_parses_watch():
         "windows-absolute-doc",
         "windows-drive-relative-doc",
         "windows-doc-outside-repo",
+        "backslash-alias-of-readme",
+        "backslash-separator",
+        "drive-hidden-by-dot-segment",
+        "repo-root-as-doc",
         "null-byte-in-doc",
         "null-byte-in-glob",
         "surrogate-in-glob",

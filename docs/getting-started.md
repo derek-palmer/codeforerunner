@@ -153,9 +153,9 @@ Suppose `docs/api.md` was last committed on June 1. A June 10 commit to `src/bui
 docs/api.md:1: [BLOCK MEDIUM] RS2-readme-out-of-sync: watched code last committed 2026-06-12 09:30:00 UTC, after docs/api.md was last committed 2026-06-01 14:00:00 UTC
 ```
 
-- **Keys** are doc paths relative to the repo root. A key that names a missing file is a config error, and `forerunner check` exits 2.
+- **Keys** are doc paths relative to the repo root, with forward slashes. A key that names a missing file is a config error, and `forerunner check` exits 2.
 - **Globs** are relative to the repo root too. `*` stops at `/` and `**` spans directories, so `src/**/config*` matches both `src/config.py` and `src/app/config.py`. This differs from `ignore_paths`, where `*` also matches `/`.
-- **A glob that matches no tracked file** is reported as an `RS2-readme-out-of-sync` violation against `forerunner.config.yaml`, because it is usually a typo or a path that moved. Staged files count as tracked, even before the first commit. The doc's other globs are still checked.
+- **A glob that matches no tracked file** is reported as an `RS2-readme-out-of-sync` violation against `forerunner.config.yaml`, because it is usually a typo or a path that moved. Staged files count as tracked, even before the first commit. Outside a git repository, a `watch` mapping cannot be checked and `forerunner check` exits 2. The doc's other globs are still checked.
 - **Docs without an entry** are not checked by this rule. `RS1-stale-doc` still applies to them.
 - **README** without an entry is compared against all source code, as described above. With an entry, only its globs count.
 - **`ignore_paths`** skips a watched doc, but does not filter its globs: a doc that watches `tests/**` is checked even if `tests/*` is ignored for README.
