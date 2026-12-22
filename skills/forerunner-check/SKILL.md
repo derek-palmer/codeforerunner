@@ -16,6 +16,7 @@ User asks to: check docs, detect stale documentation, verify README accuracy, fi
 - Rule-engine findings — run `forerunner check --json` and read the JSON on stdout (exit 1 means blocking findings, not a failed command)
 - Scan result — run fresh, not cached: run `/forerunner-scan` first and save the result to `.forerunner/scan.md`, or the CLI refuses the check task
 - Existing documentation files: `README.md`, `docs/*.md`
+- `ignore_patterns` from `forerunner.config.yaml` (if present); the rule-engine JSON does not carry it
 - Git diff of changed files (for pre-commit mode)
 
 ## Execute

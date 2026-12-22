@@ -27,8 +27,10 @@ def _text(path: Path) -> str:
 @pytest.mark.parametrize("path", README_SURFACES, ids=_id)
 def test_readme_indexes_docs_instead_of_linking_only_diagrams(path):
     text = _text(path)
-    assert re.search(r"Documentation:? \(?if any top-level `docs/\*\.md` exists", text)
-    assert "one-line description" in text
+    section = re.search(r"Documentation:? \(?if any top-level `docs/\*\.md` exists", text)
+    assert section
+    # Scoped: the README title also has a "one-line description".
+    assert "one-line description" in text[section.end():]
     assert "`ignore_patterns`" in text
     assert re.search(r"[Nn]ever link(ing)? `\.forerunner/` files", text)
     assert not re.search(r"Architecture\W+link to", text)
@@ -45,6 +47,12 @@ def test_check_flags_unlinked_docs_and_dead_links(path):
     assert "unlinked" in rule
     assert re.search(r"no longer exists|missing file", rule)
     assert "`ignore_patterns`" in rule
+
+
+@pytest.mark.parametrize("path", CHECK_SURFACES, ids=_id)
+def test_check_collects_the_ignore_patterns_the_index_rule_uses(path):
+    inputs = re.split(r"^## (?:Input|Collect this context)$", path.read_text(encoding="utf-8"), flags=re.M)[1]
+    assert "`ignore_patterns` from `forerunner.config.yaml`" in inputs.split("\n## ", 1)[0]
 
 
 def test_refresh_prompt_order_matches_the_registry_and_ends_with_readme():

@@ -11,6 +11,7 @@ still describes the actual behavior. Never work out a doc's age or compare commi
 - Rule-engine findings: the JSON printed by `forerunner check --json` (see Step 1)
 - Scan result (run fresh)
 - Existing documentation files (README.md, docs/*.md)
+- `ignore_patterns` from `forerunner.config.yaml` (if present); the JSON does not carry it, so read the file
 - Git diff of changed files (if running from pre-commit hook)
 
 ## Step 1: Read the Rule-Engine Findings
