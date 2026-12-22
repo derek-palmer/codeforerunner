@@ -18,6 +18,7 @@ User asks to: generate a README, write the README, refresh or update README.md, 
 - Entry-point files (up to 5)
 - Key module files (up to 10)
 - Build and test configuration
+- Top-level `docs/*.md` files on disk, and `ignore_patterns` from `forerunner.config.yaml`
 
 ## Execute
 
@@ -32,7 +33,7 @@ Without CLI, get the prompt from:
 
 Title + one-line description · Stack table · Prerequisites · Setup (copy-pasteable) · Configuration (env vars table) · Usage · Project structure (file tree snippet)
 
-**Conditional:** Testing (if test framework detected) · Deployment (if CI/CD present) · Architecture (link to diagrams.md if exists) · Contributing (if open-source)
+**Conditional:** Testing (if test framework detected) · Deployment (if CI/CD present) · Documentation (if any top-level `docs/*.md` exists: link each one with a one-line description, skipping `ignore_patterns` matches and never linking `.forerunner/` files) · Contributing (if open-source)
 
 ## Output
 
