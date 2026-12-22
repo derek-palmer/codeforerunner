@@ -57,8 +57,12 @@ The resolved answer to "when was this doc last updated?": the Freshness Stamp if
 _Avoid_: Modification time, last-modified date
 
 **Out of Sync**:
-README's state when source code was committed after README's own last commit. Both sides are git dates; the Freshness Stamp is not consulted, because a hand edit resyncs README without regenerating it. Docs, `.forerunner/` artifacts, and ignored paths do not count as source code. Distinct from doc age: an old README in a repo with no newer code is in sync.
+A doc's state when the code it covers was committed after the doc's own last commit. README covers all source code by default; any other doc covers only the Watch Globs declared for it, and without them is never Out of Sync. Both sides are git dates; the Freshness Stamp is not consulted, because a hand edit resyncs a doc without regenerating it. For README's default, docs, `.forerunner/` artifacts, and ignored paths do not count as source code. Distinct from doc age: an old README in a repo with no newer code is in sync.
 _Avoid_: Stale (that is about age), outdated
+
+**Watch Globs**:
+The globs in `tasks.check.staleness.watch` that declare which code a doc covers. They live in config rather than in the doc's frontmatter, because generating tasks rewrite whole files and would clobber a hand-written mapping. A glob that matches no tracked file is reported, never treated as "nothing changed".
+_Avoid_: Doc dependencies, sources
 
 ## Example Dialogue
 

@@ -75,11 +75,11 @@ Or copy `forerunner.config.yaml.example` to `forerunner.config.yaml` at the repo
 - `approaching_eol_threshold_months`: integer (default 6).
 - `ignore_patterns`: list of glob patterns.
 - `tasks.version_audit`: `enabled`, `stale_after_days`, `fetch_live_eol_data`.
-- `tasks.check`: `block_on` / `warn_on` severity lists, `enabled_rules` (allowlist of rule IDs; omit for all), `ignore_paths` (fnmatch globs of docs to skip; also excluded from the source code that `RS2-readme-out-of-sync` looks at), and `staleness` (opt-in doc-age and README-sync rules, see below).
+- `tasks.check`: `block_on` / `warn_on` severity lists, `enabled_rules` (allowlist of rule IDs; omit for all), `ignore_paths` (fnmatch globs of docs to skip; also excluded from the source code that `RS2-readme-out-of-sync` looks at), and `staleness` (opt-in doc-age and out-of-sync rules, see below).
 
 ### How `block_on` and `warn_on` gate `forerunner check`
 
-Every check rule declares a severity (`HIGH`, `MEDIUM`, or `LOW`), and each violation carries the severity of the rule that produced it. The doc-age rule `RS1-stale-doc` and the README-sync rule `RS2-readme-out-of-sync` are `MEDIUM`; every other built-in rule is `HIGH`.
+Every check rule declares a severity (`HIGH`, `MEDIUM`, or `LOW`), and each violation carries the severity of the rule that produced it. The doc-age rule `RS1-stale-doc` and the out-of-sync rule `RS2-readme-out-of-sync` are `MEDIUM`; every other built-in rule is `HIGH`.
 
 - `block_on` (default `[HIGH, MEDIUM]`): violations at these severities are printed with a `[BLOCK <severity>]` tag and make `forerunner check` exit 1.
 - `warn_on` (default `[LOW]`): violations at these severities are printed with a `[WARN <severity>]` tag but do not fail the run. When every violation is warn-tier, `forerunner check` exits 0.
@@ -93,7 +93,7 @@ Invalid YAML, unknown severity levels, or a severity missing from both lists sur
 
 ### Flag stale docs with `staleness`
 
-`RS1-stale-doc` flags docs that have gone too long without an update. It is opt-in: without this block the rule does not run. The same block turns on [`RS2-readme-out-of-sync`](#flag-readme-when-code-has-moved-on).
+`RS1-stale-doc` flags docs that have gone too long without an update. It is opt-in: without this block the rule does not run. The same block turns on [`RS2-readme-out-of-sync`](#flag-readme-when-code-has-moved-on), which can also cover [other docs](#watch-the-code-each-doc-covers).
 
 ```yaml
 tasks:
@@ -132,6 +132,33 @@ Every file counts as source code except:
 - Paths matching `ignore_paths`. Add globs here for files README does not describe, such as `tests/*` or lockfiles. `*` also matches `/`.
 
 Uncommitted edits do not count. If you run the check as a pre-commit hook, the commit that updates README is still flagged; run it with `SKIP=forerunner-check git commit`, or move `MEDIUM` to `warn_on`.
+
+### Watch the code each doc covers
+
+By default `RS2-readme-out-of-sync` checks only README. Add a `watch` mapping to check other docs, each against the code it describes:
+
+```yaml
+tasks:
+  check:
+    staleness:
+      stale_after_days: 90
+      watch:
+        docs/api.md: ["src/**/routes/**", "src/**/handlers/**"]
+        docs/stack.md: ["pyproject.toml", "src/**/config*"]
+```
+
+Suppose `docs/api.md` was last committed on June 1. A June 10 commit to `src/build.py` matches none of its globs, so the doc still passes. A June 12 commit to `src/app/routes/users.py` does match, and the check fails until you commit an update to `docs/api.md`:
+
+```text
+docs/api.md:1: [BLOCK MEDIUM] RS2-readme-out-of-sync: watched code last committed 2026-06-12 09:30:00 UTC, after docs/api.md was last committed 2026-06-01 14:00:00 UTC
+```
+
+- **Keys** are doc paths relative to the repo root, with forward slashes. A key that names a missing file is a config error, and `forerunner check` exits 2.
+- **Globs** are relative to the repo root too. `*` stops at `/` and `**` spans directories, so `src/**/config*` matches both `src/config.py` and `src/app/config.py`. This differs from `ignore_paths`, where `*` also matches `/`.
+- **A glob that matches no tracked file** is reported as an `RS2-readme-out-of-sync` violation against `forerunner.config.yaml`, because it is usually a typo or a path that moved. Staged files count as tracked, even before the first commit. Outside a git repository, a `watch` mapping cannot be checked and `forerunner check` exits 2. The doc's other globs are still checked.
+- **Docs without an entry** are not checked by this rule. `RS1-stale-doc` still applies to them.
+- **README** without an entry is compared against all source code, as described above. With an entry, only its globs count.
+- **`ignore_paths`** skips a watched doc, but does not filter its globs: a doc that watches `tests/**` is checked even if `tests/*` is ignored for README.
 
 ## Generated Doc Frontmatter
 

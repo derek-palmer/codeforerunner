@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import yaml
@@ -13,6 +15,9 @@ CONFIG_FILENAME = "forerunner.config.yaml"
 SEVERITIES: tuple[str, ...] = ("HIGH", "MEDIUM", "LOW")
 _KNOWN_SEVERITIES = set(SEVERITIES)
 
+# YAML escapes can produce these, but no path or git argument can carry them.
+_UNUSABLE_IN_PATH_RE = re.compile(r"[\0\ud800-\udfff]")
+
 
 class ConfigError(Exception):
     """Schema violation in forerunner.config.yaml."""
@@ -20,9 +25,14 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class StalenessConfig:
-    """Opt-in for the doc-age and README-sync rules; the day window applies to age only."""
+    """Opt-in for the doc-age and out-of-sync rules.
+
+    The day window applies to age only. `watch` applies to out-of-sync only: it maps a
+    repo-relative doc path to the git globs of the code that doc covers.
+    """
 
     stale_after_days: int
+    watch: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -78,6 +88,64 @@ def _coerce_str_tuple(value: Any, field_name: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _require_repo_relative(value: str, field_name: str, flavour: type[PurePath]) -> None:
+    """Raise ConfigError unless value is a non-empty path or glob that stays inside the repo.
+
+    `flavour` decides which separators and roots count.
+    """
+    path = flavour(value)
+    if (
+        not value.strip()
+        or path.anchor
+        or ".." in path.parts
+        or _UNUSABLE_IN_PATH_RE.search(value)
+    ):
+        raise ConfigError(f"{field_name}: expected a path relative to the repo root, got {value!r}")
+
+
+def _parse_watch(raw: Any) -> dict[str, tuple[str, ...]]:
+    """Parse tasks.check.staleness.watch: doc paths, normalized, to their code globs."""
+    name = "tasks.check.staleness.watch"
+    if raw is None:
+        return {}
+    _require_type(raw, dict, name)
+    watch: dict[str, tuple[str, ...]] = {}
+    for key, value in raw.items():
+        _require_type(key, str, f"{name} key {key!r}")
+        # On Windows a backslash would give one doc two spellings that never compare equal.
+        if "\\" in key:
+            raise ConfigError(f"{name} key: use forward slashes, got {key!r}")
+        doc = PurePosixPath(key).as_posix()
+        # Windows rules cover POSIX ones too, so a key is safe to join to the repo anywhere.
+        # Check the normalized form as well: dropping `./` from `./D:/a.md` exposes a drive.
+        for form in (key, doc):
+            _require_repo_relative(form, f"{name} key", PureWindowsPath)
+        if doc == ".":
+            raise ConfigError(f"{name} key: expected a file path, got {key!r}")
+        if doc in watch:
+            raise ConfigError(f"{name}: {doc!r} is listed more than once")
+        globs = _coerce_str_tuple(value, f"{name}[{doc!r}]")
+        if not globs:
+            raise ConfigError(f"{name}[{doc!r}]: must list at least one glob")
+        for i, glob in enumerate(globs):
+            # Only git reads globs, and there a backslash escapes: `src/\[id\]/**`.
+            _require_repo_relative(glob, f"{name}[{doc!r}][{i}]", PurePosixPath)
+        watch[doc] = globs
+    return watch
+
+
+def _require_watched_docs_exist(config: ForerunnerConfig, repo: Path) -> None:
+    """Raise ConfigError if a `watch` key names a doc that is not a file in repo."""
+    staleness = config.check.staleness
+    missing = [doc for doc in staleness.watch if not (repo / doc).is_file()] if staleness else []
+    if missing:
+        raise ConfigError(
+            "tasks.check.staleness.watch: no such doc: "
+            + ", ".join(repr(doc) for doc in missing)
+            + " (keys are file paths relative to the repo root)"
+        )
+
+
 def _parse_staleness(raw: Any) -> StalenessConfig | None:
     """Parse the opt-in tasks.check.staleness mapping; None when absent."""
     if raw is None:
@@ -91,7 +159,7 @@ def _parse_staleness(raw: Any) -> StalenessConfig | None:
     # Not _to_int: it would read `true` as 1 day and truncate 3.8 to 3. bool is an int subclass.
     if type(days) is not int or days <= 0:
         raise ConfigError(f"{name}: must be a positive integer, got {days!r}")
-    return StalenessConfig(stale_after_days=days)
+    return StalenessConfig(stale_after_days=days, watch=_parse_watch(raw.get("watch")))
 
 
 def _parse_check(raw: Any) -> CheckConfig:
@@ -178,13 +246,15 @@ def parse(raw: dict[str, Any] | None) -> ForerunnerConfig:
 
 
 def load(path: Path) -> ForerunnerConfig:
-    """Load and validate a config file. Empty file = all defaults."""
+    """Load and validate a config file at the repo root. Empty file = all defaults."""
     text = path.read_text(encoding="utf-8")
     try:
         raw = yaml.safe_load(text)
     except yaml.YAMLError as e:
         raise ConfigError(f"{path}: invalid YAML: {e}") from e
-    return parse(raw)
+    config = parse(raw)
+    _require_watched_docs_exist(config, path.parent)
+    return config
 
 
 def load_from_repo(repo: Path) -> ForerunnerConfig | None:

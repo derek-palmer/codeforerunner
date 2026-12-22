@@ -16,5 +16,7 @@ tasks:
   check:
     block_on: [HIGH, MEDIUM]     # severity levels that fail the check (exit 1)
     warn_on: [LOW]               # severity levels printed as warnings (exit 0); every severity must be in one list
-    # staleness:                 # opt-in: flag docs untouched for longer than the window, and README when source is newer
+    # staleness:                 # opt-in: flag docs untouched for longer than the window, and docs older than their code
     #   stale_after_days: 90     # CI needs `fetch-depth: 0` on actions/checkout, or the check exits 2
+    #   watch:                   # doc -> globs of the code it covers; README defaults to all source code
+    #     docs/api.md: ["src/**/routes/**", "src/**/handlers/**"]
