@@ -46,6 +46,9 @@ engine would have dated:
   `staleness.watch`. A rule is off when `tasks.check.enabled_rules` is set and omits it. Leave out docs
   matching `tasks.check.ignore_paths`.
 
+If that file exists but you cannot read or parse it, no rule or exception in it is known: mark the version
+audit and every scanned doc (`README.md` and `docs/**/*.md`) UNVERIFIABLE.
+
 Take the windows from that file, or report them as unknown.
 
 ## Step 2: Judge What the Engine Cannot
