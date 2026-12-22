@@ -5,7 +5,7 @@ description: Generate a Keep-a-Changelog entry from git history since the last r
 
 # forerunner-changelog
 
-Produces a Keep-a-Changelog–style entry for changes since the last release tag. Does not require a full scan — operates on git log and diff output.
+Produces a Keep-a-Changelog–style entry for changes since the last release tag. Works from git log and diff output, not from the scan result.
 
 ## Activate when
 
@@ -20,7 +20,7 @@ User asks to: write the changelog, generate a changelog entry, document the rele
 
 ## Execute
 
-Run `forerunner generate --prompt-only changelog` — outputs the assembled prompt bundle to stdout. Read this output and execute the documentation task it describes.
+Run `forerunner doc changelog` — outputs the assembled prompt bundle to stdout. Read this output and execute the documentation task it describes. If the CLI refuses with `scan-first required`, run `/forerunner-scan` first and save its result to `.forerunner/scan.md`, or set `FORERUNNER_SCAN_DONE=1` to skip the gate.
 
 Without CLI, get the prompt from:
 - `src/codeforerunner/prompts/tasks/changelog.md`

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from codeforerunner import check
+from codeforerunner.cli import build_parser
 
 REPO = Path(__file__).resolve().parents[1]
 PROMPTS = REPO / "src/codeforerunner/prompts/tasks"
@@ -69,13 +70,18 @@ def test_task_skill_copies_are_identical(skill):
         assert agents_copy.read_bytes() == text
 
 
-def test_check_skill_uses_a_command_that_exists():
-    text = (SKILLS / "forerunner-check/SKILL.md").read_text(encoding="utf-8")
-    assert "forerunner generate" not in text
-    assert "forerunner doc check" in text
+@pytest.mark.parametrize("path", sorted(SKILLS.glob("*/SKILL.md")), ids=_id)
+def test_skill_uses_only_commands_that_exist(path):
+    for command in re.findall(r"`forerunner ([a-z][^`]*)`", path.read_text(encoding="utf-8")):
+        args = build_parser().parse_args(command.replace("<task>", "scan").split())
+        if args.cmd == "doc":
+            assert (PROMPTS / f"{args.task}.md").is_file(), command
 
 
-@pytest.mark.parametrize("skill", ["forerunner-check", "forerunner-refresh"])
+@pytest.mark.parametrize("skill", [
+    "forerunner-changelog", "forerunner-check", "forerunner-refresh", "forerunner-review",
+    "forerunner-scan", "forerunner-version-audit",
+])
 def test_skill_saves_the_scan_that_the_scan_first_gate_needs(skill):
     assert ".forerunner/scan.md" in (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
 
