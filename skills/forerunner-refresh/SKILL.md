@@ -16,9 +16,9 @@ User asks to: update all docs, refresh documentation, sync docs with code, run a
 Run each step in order, processing the result before moving to the next:
 
 1. **Scan** — `forerunner doc scan` → capture YAML output as the scan result
-2. **Check** — `forerunner doc check` → classify every doc as `CURRENT`, `STALE`, `MISSING`, or `UNVERIFIABLE`
-3. **Refresh Gate** — present the check report (what is stale, what is current, what is missing, what is unverifiable), then ask the user **once**, as a multi-select with all options pre-selected, which of the `STALE` and `MISSING` docs to regenerate.
-   - `UNVERIFIABLE` docs appear in the report but are never offered for regeneration — note them as gaps.
+2. **Check** — `forerunner doc check` → follow the bundle: read the rule engine's findings from `forerunner check --json`, add your own judgment of the prose, and classify every doc as `CURRENT`, `STALE`, `MISSING`, or `UNVERIFIABLE`
+3. **Refresh Gate** — present the check report (what is stale, what is current, what is missing, what is unverifiable), then ask the user **once**, as a multi-select with all options pre-selected, which of the `STALE` and `MISSING` docs to regenerate. Offer each doc once if any of its rows is `STALE` or `MISSING`, whether the row came from the rule engine (including doc age and out-of-sync findings) or from agent judgment.
+   - `UNVERIFIABLE` docs, including those whose freshness could not be resolved, appear in the report but are never offered for regeneration — note them as gaps.
    - Skip the gate entirely when the user passed `auto` as an argument, or when the harness has no way to ask (headless/AFK run): proceed with the full stale set and say so in the summary.
 4. **For each approved doc** — run the corresponding task in this order, passing the scan result:
    - `forerunner doc api-docs`
@@ -28,6 +28,7 @@ Run each step in order, processing the result before moving to the next:
    - `forerunner doc version-audit`
    - `forerunner doc audit`
    - `forerunner doc readme`
+   - If no task writes an approved doc (it is hand-written), leave it unchanged and list it in the summary as needing a manual edit.
    - Run order follows this sequence regardless of selection order. Skip any task whose check status is `CURRENT` or that the user declined at the gate — **except `readme`**: run it if it was approved/stale/missing *or* if any other task above ran, so the Docs Index reflects docs generated earlier in this same pass. Skip `readme` only when it was `CURRENT` and nothing else ran.
 
 `changelog` and `review` are on-demand tasks — exclude from automated refresh and never offer them at the gate.

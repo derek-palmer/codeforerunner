@@ -59,6 +59,7 @@ forerunner doctor --fix             # write starter forerunner.config.yaml if ab
 forerunner install codex --check    # dry-run the skill installer for Codex target
 forerunner install claude           # idempotent write into ~/.claude/plugins/...
 forerunner check                    # run drift rules; silent no-op without forerunner.config.yaml
+forerunner check --json             # same rules, as JSON on stdout for the check task
 forerunner mcp-server               # serve prompt bundles as MCP tools over stdio JSON-RPC
 ```
 
@@ -159,6 +160,25 @@ docs/api.md:1: [BLOCK MEDIUM] RS2-readme-out-of-sync: watched code last committe
 - **Docs without an entry** are not checked by this rule. `RS1-stale-doc` still applies to them.
 - **README** without an entry is compared against all source code, as described above. With an entry, only its globs count.
 - **`ignore_paths`** skips a watched doc, but does not filter its globs: a doc that watches `tests/**` is checked even if `tests/*` is ignored for README.
+
+## Rule Findings And Agent Findings
+
+`forerunner check` runs the rules. The check task (`/forerunner-check`, or `forerunner doc check`) is an agent task that reads the rules' findings, adds its own, and writes `.forerunner/check-report.md`. Each row in the report names its source:
+
+| Source | What it finds | Status |
+|--------|---------------|--------|
+| Rule engine | Doc age (`RS1-stale-doc`), docs behind their code (`RS2-readme-out-of-sync`), pattern drift, and version-pin drift | `STALE` |
+| Rule engine | Age of `docs/version-audit.md`, against `tasks.version_audit.stale_after_days` (default 30) | `STALE` or `CURRENT`; `MISSING` if there is no audit |
+| Rule engine | Docs whose freshness could not be resolved, and `watch` globs that match no file | `UNVERIFIABLE` |
+| Agent judgment | Whether the text still matches the code: setup steps, env vars, endpoints, diagrams, undocumented or removed modules | Any |
+
+The rule engine owns dates and the agent never works them out itself. A doc with a `STALE` row from either source is stale, even if the agent finds the text accurate. The report also states the configured windows.
+
+`/forerunner-refresh` offers `STALE` and `MISSING` docs for regeneration. `UNVERIFIABLE` docs are reported but not offered, because an unknown date is not evidence that a doc is stale.
+
+The agent gets the rule findings from `forerunner check --json`, which prints one JSON object to stdout: the violations in `findings`, docs of unknown freshness in `unresolved`, the version audit's status in `version_audit`, and both windows. Exit codes are the same as without the flag. If the check could not run, `error` says why and every doc the staleness rules cover is listed as `unresolved`.
+
+The version audit's age appears only in this JSON. It is not a drift rule, so it never affects the exit code. It is reported even without `forerunner.config.yaml`, when no rules run.
 
 ## Generated Doc Frontmatter
 

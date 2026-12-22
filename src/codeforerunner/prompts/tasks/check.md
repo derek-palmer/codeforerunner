@@ -3,18 +3,44 @@
 Evaluates whether existing documentation is stale relative to the current codebase.
 Designed for manual agent use now and future hook/CLI wrappers later.
 
+Two sources feed the report. The rule engine (`forerunner check`) owns dates: doc age,
+out-of-sync docs, version-audit age, and pattern drift. You own meaning: whether the prose
+still describes the actual behavior. Never work out a doc's age or compare commit dates yourself.
+
 ## Input
+- Rule-engine findings: the JSON printed by `forerunner check --json` (see Step 1)
 - Scan result (run fresh)
 - Existing documentation files (README.md, docs/*.md)
 - Git diff of changed files (if running from pre-commit hook)
 
-## What to Check
+## Step 1: Read the Rule-Engine Findings
+Run `forerunner check --json` from the repo root and read the JSON on stdout. Exit code 1 means
+blocking findings, not a failed command; exit code 2 means `error` is set.
+
+| Field                       | Use in the report                                                   |
+|-----------------------------|---------------------------------------------------------------------|
+| `findings[]`                | One row each, with the given `status`, `rule_id`, and `message`      |
+| `unresolved[]`              | One UNVERIFIABLE row each: the doc's freshness could not be resolved |
+| `version_audit`             | One row with the given `status` and `message`                       |
+| `staleness_window_days`     | The configured doc-age window; null means not configured            |
+| `version_audit_window_days` | The configured version-audit window; null means it could not be read |
+| `configured`                | false means no `forerunner.config.yaml`, so no drift rules ran      |
+| `error`                     | Non-null means the rules did not finish; quote it in the report     |
+
+Copy statuses and messages as given. Do not re-derive, soften, or drop them. When `error` is set,
+an empty `findings` list does not mean the docs are clean.
+
+If the command is unavailable or prints no JSON, say in the report that the rules did not run and
+do not estimate dates. An existing version audit is then UNVERIFIABLE. If `forerunner.config.yaml`
+sets `tasks.check.staleness`, so is every other doc you do not find STALE. Take the windows from
+that file, or report them as unknown.
+
+## Step 2: Judge What the Engine Cannot
 1. README accuracy: do setup steps, env vars, and usage match current codebase?
 2. API docs accuracy: do documented endpoints still exist? New undocumented ones?
 3. Diagram accuracy: do documented flows/components match scan result?
-4. Version audit currency: is there an existing audit? Is it older than 30 days?
-5. New modules: directories in scan result with no corresponding documentation?
-6. Removed modules: documentation referencing files that no longer exist?
+4. New modules: directories in scan result with no corresponding documentation?
+5. Removed modules: documentation referencing files that no longer exist?
 
 ## Staleness Classification
 | Status       | Meaning                                               |
@@ -26,6 +52,17 @@ Designed for manual agent use now and future hook/CLI wrappers later.
 
 ## Rules
 - Claims must derive from provided files. If evidence is insufficient, classify as UNVERIFIABLE and cite missing evidence.
+- Write one row per finding, so a document can have several. Set Source to `rule engine (<rule_id>)`,
+  `rule engine` for `unresolved` and `version_audit` rows, or `agent judgment` for your own.
+- A document with any STALE row is STALE, whichever source it came from. Your reading that the prose
+  is still accurate does not cancel a rule-engine finding.
+- Unknown freshness is never STALE. A document in `unresolved` with no STALE row is UNVERIFIABLE, not
+  CURRENT, even if its prose looks right.
+- Give a document a CURRENT row only when neither source has a finding for it.
+- STALE and MISSING documents are what the Refresh Gate offers for regeneration. UNVERIFIABLE ones are
+  reported only: never recommend regenerating them.
+- A finding against `forerunner.config.yaml` is a config problem. Recommend fixing the config.
+- State the configured windows from the JSON, never an assumed number of days.
 
 ## Output Format
 
@@ -36,25 +73,33 @@ Generated: YYYY-MM-DD
 
 ## Summary
 Overall status: STALE
+Rule engine: ran (or "not configured", "did not finish: <error>", "unavailable")
+Doc-age window: <staleness_window_days> days (or "not configured", "unknown")
+Version-audit window: <version_audit_window_days> days (or "unknown")
 
-| Document              | Status  | Issue                                              |
-|-----------------------|---------|----------------------------------------------------|
-| README.md             | STALE   | DATABASE_URL env var missing from config section   |
-| docs/api.md           | STALE   | /api/v2/webhooks endpoint undocumented             |
-| docs/diagrams.md      | CURRENT | --                                                 |
-| docs/version-audit.md | STALE   | Last generated 45 days ago                         |
+| Document              | Status       | Source                               | Issue                                            |
+|-----------------------|--------------|--------------------------------------|--------------------------------------------------|
+| README.md             | STALE        | rule engine (RS2-readme-out-of-sync) | <message>                                        |
+| README.md             | STALE        | agent judgment                       | DATABASE_URL env var missing from config section |
+| docs/api.md           | STALE        | agent judgment                       | /api/v2/webhooks endpoint undocumented           |
+| docs/stack.md         | STALE        | rule engine (RS1-stale-doc)          | <message>                                        |
+| docs/diagrams.md      | CURRENT      | agent judgment                       | --                                               |
+| docs/flows.md         | UNVERIFIABLE | rule engine                          | <message>                                        |
+| docs/version-audit.md | STALE        | rule engine                          | <message>                                        |
 
 ## Details
 
 ### README.md -- STALE
-- Missing env var: REDIS_URL appears in src/config.py but not in README
-- Outdated command: setup step references npm install but package.json uses pnpm
+- [rule engine] RS2-readme-out-of-sync: <message>
+- [agent judgment] Missing env var: DATABASE_URL appears in src/config.py but not in README
+- [agent judgment] Outdated command: setup step references npm install but package.json uses pnpm
 
 ### docs/api.md -- STALE
-- New undocumented endpoint: POST /api/v2/webhooks found in src/api/webhooks.py
-- Removed endpoint: DELETE /api/v1/users/:id is documented but handler no longer exists
+- [agent judgment] New undocumented endpoint: POST /api/v2/webhooks found in src/api/webhooks.py
+- [agent judgment] Removed endpoint: DELETE /api/v1/users/:id is documented but handler no longer exists
 
 ## Recommended Actions
 1. Re-run `prompts/tasks/readme.md`
 2. Re-run `prompts/tasks/api-docs.md`
-3. Re-run `prompts/tasks/version-audit.md` (audit is >30 days old)
+3. Re-run `prompts/tasks/stack-docs.md`
+4. Re-run `prompts/tasks/version-audit.md` (audit is older than the configured window)
