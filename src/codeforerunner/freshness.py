@@ -20,15 +20,20 @@ STAMP_KEY = "forerunner_updated"
 
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*$", re.DOTALL | re.MULTILINE)
 
-# Set by git for its hooks. Inherited, they override the repo that `-C` selects.
-_GIT_REPO_ENV = frozenset(
+# Git exports these to its hooks. Inherited, the pathspec ones change what our pathspecs
+# mean, and the rest override the repo that `-C` selects.
+_GIT_OVERRIDE_ENV = frozenset(
     {
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
         "GIT_COMMON_DIR",
         "GIT_DIR",
+        "GIT_GLOB_PATHSPECS",
         "GIT_GRAFT_FILE",
+        "GIT_ICASE_PATHSPECS",
         "GIT_INDEX_FILE",
+        "GIT_LITERAL_PATHSPECS",
         "GIT_NAMESPACE",
+        "GIT_NOGLOB_PATHSPECS",
         "GIT_OBJECT_DIRECTORY",
         "GIT_PREFIX",
         "GIT_SHALLOW_FILE",
@@ -74,7 +79,7 @@ def _git(repo: Path, *args: str, stdin: str = "") -> str | None:
             encoding="utf-8",
             errors="replace",
             check=False,
-            env={k: v for k, v in os.environ.items() if k not in _GIT_REPO_ENV},
+            env={k: v for k, v in os.environ.items() if k not in _GIT_OVERRIDE_ENV},
         )
     except OSError:
         return None
@@ -162,6 +167,11 @@ def _git_history(repo: Path, *args: str, stdin: str = "") -> str:
     if out is None:
         raise HistoryError(f"git could not read the history of {repo}")
     return out
+
+
+def in_git_repo(repo: Path) -> bool:
+    """Return True if repo is inside a git repository, even one with no commits yet."""
+    return _find_git_dir(repo) is not None
 
 
 def has_commits(repo: Path) -> bool:

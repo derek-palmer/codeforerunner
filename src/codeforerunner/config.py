@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import yaml
@@ -13,6 +14,9 @@ CONFIG_FILENAME = "forerunner.config.yaml"
 
 SEVERITIES: tuple[str, ...] = ("HIGH", "MEDIUM", "LOW")
 _KNOWN_SEVERITIES = set(SEVERITIES)
+
+# YAML escapes can produce these, but no path or git argument can carry them.
+_UNUSABLE_IN_PATH_RE = re.compile(r"[\0\ud800-\udfff]")
 
 
 class ConfigError(Exception):
@@ -84,12 +88,19 @@ def _coerce_str_tuple(value: Any, field_name: str) -> tuple[str, ...]:
     return tuple(out)
 
 
-def _require_repo_relative(value: str, field_name: str) -> str:
-    """Raise ConfigError unless value is a non-empty path or glob that stays inside the repo."""
-    path = PurePosixPath(value)
-    if not value.strip() or path.is_absolute() or ".." in path.parts:
+def _require_repo_relative(value: str, field_name: str, flavour: type[PurePath]) -> None:
+    """Raise ConfigError unless value is a non-empty path or glob that stays inside the repo.
+
+    `flavour` decides which separators and roots count.
+    """
+    path = flavour(value)
+    if (
+        not value.strip()
+        or path.anchor
+        or ".." in path.parts
+        or _UNUSABLE_IN_PATH_RE.search(value)
+    ):
         raise ConfigError(f"{field_name}: expected a path relative to the repo root, got {value!r}")
-    return value
 
 
 def _parse_watch(raw: Any) -> dict[str, tuple[str, ...]]:
@@ -101,14 +112,17 @@ def _parse_watch(raw: Any) -> dict[str, tuple[str, ...]]:
     watch: dict[str, tuple[str, ...]] = {}
     for key, value in raw.items():
         _require_type(key, str, f"{name} key {key!r}")
-        doc = PurePosixPath(_require_repo_relative(key, f"{name} key")).as_posix()
+        # Windows rules cover POSIX ones too, so a key is safe to join to the repo anywhere.
+        _require_repo_relative(key, f"{name} key", PureWindowsPath)
+        doc = PurePosixPath(key).as_posix()
         if doc in watch:
             raise ConfigError(f"{name}: {doc!r} is listed more than once")
         globs = _coerce_str_tuple(value, f"{name}[{doc!r}]")
         if not globs:
             raise ConfigError(f"{name}[{doc!r}]: must list at least one glob")
         for i, glob in enumerate(globs):
-            _require_repo_relative(glob, f"{name}[{doc!r}][{i}]")
+            # Only git reads globs, and there a backslash escapes: `src/\[id\]/**`.
+            _require_repo_relative(glob, f"{name}[{doc!r}][{i}]", PurePosixPath)
         watch[doc] = globs
     return watch
 

@@ -325,10 +325,15 @@ def _check_out_of_sync(
     ]
     violations: list[Violation] = []
     try:
-        if not docs or not freshness.has_commits(repo):
+        if not docs or not freshness.in_git_repo(repo):
             return []
+        has_commits = freshness.has_commits(repo)
         for rel in docs:
-            violations.extend(_check_doc_sync(repo, rel, watch.get(rel), config.ignore_paths))
+            globs = watch.get(rel)
+            # Globs match against the index, so they can be checked before the first commit.
+            violations.extend(_check_globs_match(repo, rel, globs or ()))
+            if has_commits:
+                violations.extend(_check_doc_sync(repo, rel, globs, config.ignore_paths))
     except freshness.HistoryError as e:
         raise CheckError(
             f"{_OUT_OF_SYNC_RULE_ID} needs git history, but {e}. "
@@ -337,11 +342,9 @@ def _check_out_of_sync(
     return violations
 
 
-def _check_doc_sync(
-    repo: Path, rel: str, globs: tuple[str, ...] | None, ignore_paths: tuple[str, ...]
-) -> list[Violation]:
-    """Compare one doc against its globs, or against all source code when globs is None."""
-    violations = [
+def _check_globs_match(repo: Path, rel: str, globs: tuple[str, ...]) -> list[Violation]:
+    """Flag each of a doc's watch globs that matches no tracked file."""
+    return [
         Violation(
             path=repo / CONFIG_FILENAME,
             line=1,
@@ -352,12 +355,18 @@ def _check_doc_sync(
             ),
             severity=_OUT_OF_SYNC_SEVERITY,
         )
-        for glob in globs or ()
+        for glob in globs
         if not freshness.matches_tracked_file(repo, glob)
     ]
+
+
+def _check_doc_sync(
+    repo: Path, rel: str, globs: tuple[str, ...] | None, ignore_paths: tuple[str, ...]
+) -> list[Violation]:
+    """Compare one doc against its globs, or against all source code when globs is None."""
     updated = freshness.git_date(repo, repo / rel)
     if updated is None:
-        return violations
+        return []
     if globs is None:
         code = "source code"
         newest = freshness.newest_commit_after(
@@ -369,21 +378,21 @@ def _check_doc_sync(
     else:
         code = "watched code"
         newest = freshness.newest_commit_after(repo, updated, globs=globs)
-    if newest is not None:
-        # Times, not just dates: both commits often land on the same day.
-        violations.append(
-            Violation(
-                path=repo / rel,
-                line=1,
-                rule_id=_OUT_OF_SYNC_RULE_ID,
-                message=(
-                    f"{code} last committed {newest:%Y-%m-%d %H:%M:%S} UTC, "
-                    f"after {rel} was last committed {updated:%Y-%m-%d %H:%M:%S} UTC"
-                ),
-                severity=_OUT_OF_SYNC_SEVERITY,
-            )
+    if newest is None:
+        return []
+    return [
+        Violation(
+            path=repo / rel,
+            line=1,
+            rule_id=_OUT_OF_SYNC_RULE_ID,
+            # Times, not just dates: both commits often land on the same day.
+            message=(
+                f"{code} last committed {newest:%Y-%m-%d %H:%M:%S} UTC, "
+                f"after {rel} was last committed {updated:%Y-%m-%d %H:%M:%S} UTC"
+            ),
+            severity=_OUT_OF_SYNC_SEVERITY,
         )
-    return violations
+    ]
 
 
 def run(

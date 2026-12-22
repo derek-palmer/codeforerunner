@@ -594,6 +594,34 @@ def test_unmatched_glob_is_reported_for_an_uncommitted_doc(tmp_path):
     assert len(_out_of_sync(tmp_path, ROUTES)) == 1
 
 
+def test_unmatched_glob_is_reported_before_the_first_commit(tmp_path):
+    _git(tmp_path, "init")
+    _write(tmp_path, "docs/api.md", "# API\n")
+    _write(tmp_path, "src/routes/a.py", "a\n")
+    (v,) = _out_of_sync(tmp_path, ROUTES)
+    assert "matches no tracked files" in v.message
+    _git(tmp_path, "add", ".")
+    assert _out_of_sync(tmp_path, ROUTES) == []
+
+
+@pytest.mark.parametrize("mode", ["LITERAL", "GLOB", "NOGLOB", "ICASE"])
+def test_sync_ignores_inherited_pathspec_settings(tmp_path, monkeypatch, mode):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
+    _commit(tmp_path, "docs/api.md", "# API\n", NOW - HOUR)
+    _commit(tmp_path, "src/routes/a.py", "a\n", NOW)
+    monkeypatch.setenv(f"GIT_{mode}_PATHSPECS", "1")
+    assert [v.path.name for v in _out_of_sync(tmp_path, ROUTES)] == ["README.md", "api.md"]
+    (v,) = _out_of_sync(tmp_path, {"README.md": ("SRC/**",)})
+    assert "matches no tracked files" in v.message
+
+
+def test_watch_glob_can_escape_special_characters(tmp_path):
+    _commit(tmp_path, "docs/api.md", "# API\n", NOW - HOUR)
+    _commit(tmp_path, "[id]/a.py", "a\n", NOW)
+    watch = _parse_watch({"docs/api.md": [r"\[id\]/**"]})
+    assert [v.path.name for v in _out_of_sync(tmp_path, watch)] == ["api.md"]
+
+
 def test_ignore_paths_skips_a_watched_doc_but_not_its_globs(tmp_path):
     _commit(tmp_path, "docs/testing.md", "# Tests\n", NOW - HOUR)
     _commit(tmp_path, "tests/a.py", "a\n", NOW)
@@ -706,6 +734,12 @@ def test_config_parses_watch():
         {"docs/a.md": ["../src/**"]},
         {"/docs/a.md": ["src/**"]},
         {"../a.md": ["src/**"]},
+        {"C:/other/README.md": ["src/**"]},
+        {"C:README.md": ["src/**"]},
+        {"..\\README.md": ["src/**"]},
+        {"docs/a\0.md": ["src/**"]},
+        {"docs/a.md": ["src/\0**"]},
+        {"docs/a.md": ["src/\ud800**"]},
         {"README.md": ["a"], "./README.md": ["b"]},
     ],
     ids=[
@@ -720,6 +754,12 @@ def test_config_parses_watch():
         "glob-outside-repo",
         "absolute-doc",
         "doc-outside-repo",
+        "windows-absolute-doc",
+        "windows-drive-relative-doc",
+        "windows-doc-outside-repo",
+        "null-byte-in-doc",
+        "null-byte-in-glob",
+        "surrogate-in-glob",
         "duplicate-doc",
     ],
 )
