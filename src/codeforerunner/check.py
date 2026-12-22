@@ -543,10 +543,10 @@ def _version_audit_status(repo: Path, window: int | None, now: datetime) -> dict
         return {"path": _VERSION_AUDIT_DOC, "status": status, "message": message}
 
     doc = repo / _VERSION_AUDIT_DOC
+    if window is None:  # the config is unreadable, so the audit may even be turned off
+        return row("UNVERIFIABLE", "the configured window could not be read")
     if not doc.is_file():
         return row("MISSING", "no version audit exists")
-    if window is None:
-        return row("UNVERIFIABLE", "the configured window could not be read")
     resolved = freshness.resolve(repo, doc)
     age = resolved.age_days(now)
     if resolved.updated is None or age is None:

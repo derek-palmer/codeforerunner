@@ -90,3 +90,10 @@ def test_unverifiable_audit_row_overrides_agent_judgment(path):
 def test_disabled_version_audit_is_not_offered(path):
     text = path.read_text(encoding="utf-8")
     assert "`tasks.version_audit.enabled`" in text
+
+
+@pytest.mark.parametrize("path", REFRESH_SURFACES, ids=_id)
+def test_refresh_points_onboarding_docs_to_their_own_task(path):
+    text = path.read_text(encoding="utf-8")
+    assert "init-agent-onboarding" in text
+    assert "(it is hand-written)" not in text

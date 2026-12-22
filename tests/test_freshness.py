@@ -1002,3 +1002,9 @@ def test_json_keeps_findings_made_before_a_later_rule_failed(tmp_path, capsys):
         ("docs/api.md", "RS1-stale-doc", "STALE")
     ]
     assert [u["path"] for u in report["unresolved"]] == ["docs/new.md"]
+
+
+def test_missing_audit_is_unverifiable_when_the_config_cannot_be_read(tmp_path, capsys):
+    _write(tmp_path, "forerunner.config.yaml", "tasks: [bad]\n")
+    report = _json_report(tmp_path, capsys, 2)
+    assert report["version_audit"]["status"] == "UNVERIFIABLE"  # it may be turned off

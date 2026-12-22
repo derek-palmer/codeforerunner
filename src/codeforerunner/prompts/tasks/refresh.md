@@ -15,8 +15,9 @@ This prompt is the batch form (all bundles concatenated). When running via the `
    reflects docs generated earlier in the same pass. Skip `readme` when it was `CURRENT`
    and no other task ran.
    Never regenerate an `UNVERIFIABLE` doc; report it as a gap. This includes README even when other
-   tasks ran: note in the summary that its Docs Index may be out of date. If no task writes a stale
-   doc (it is hand-written), leave it unchanged and list it in the summary as needing a manual edit.
+   tasks ran: note in the summary that its Docs Index may be out of date. If no task in
+   this sequence writes a stale doc, leave it unchanged and list it in the summary: `AGENTS.md` and
+   `CONTEXT.md` need the `init-agent-onboarding` task, any other doc needs a manual edit.
    Note: `changelog` and `review` are on-demand tasks excluded from automated refresh.
 
 ## Rules
