@@ -20,7 +20,7 @@ User asks to: write the changelog, generate a changelog entry, document the rele
 
 ## Execute
 
-Run `forerunner generate --prompt-only changelog` — outputs the assembled prompt bundle to stdout. Read this output and execute the documentation task it describes.
+Run `forerunner doc changelog` — outputs the assembled prompt bundle to stdout. Read this output and execute the documentation task it describes. If the CLI asks for a scan first, set `FORERUNNER_SCAN_DONE=1`: this task does not need one.
 
 Without CLI, get the prompt from:
 - `src/codeforerunner/prompts/tasks/changelog.md`

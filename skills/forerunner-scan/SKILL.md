@@ -21,7 +21,7 @@ User asks to: scan a repo, analyze the codebase before generating docs, collect 
 
 ## Execute
 
-Run `forerunner generate --prompt-only scan` — outputs the assembled prompt bundle to stdout. Read this output and execute the documentation task it describes.
+Run `forerunner doc scan` — outputs the assembled prompt bundle to stdout. Read this output and execute the documentation task it describes.
 
 Without CLI, get the prompt from:
 - `src/codeforerunner/prompts/tasks/scan.md`
@@ -30,7 +30,7 @@ Without CLI, get the prompt from:
 
 ## Output
 
-A YAML-structured scan result containing: detected stack, runtime versions, entry points, key module catalog, config file inventory, and test framework. Save as `.forerunner/scan.yaml` or pass inline to the next task.
+A YAML-structured scan result containing: detected stack, runtime versions, entry points, key module catalog, config file inventory, and test framework. Save as `.forerunner/scan.yaml`, and save a copy as `.forerunner/scan.md`: in a repo with `forerunner.config.yaml`, the CLI refuses the later tasks without it.
 
 ## Important
 

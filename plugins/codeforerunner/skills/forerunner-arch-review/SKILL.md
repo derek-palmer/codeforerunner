@@ -25,7 +25,7 @@ User asks to: review architecture, find deepening opportunities, identify shallo
 
 ## Execute
 
-Run `forerunner generate --prompt-only arch-review` — outputs the assembled prompt bundle to stdout. Read this output and execute the architecture review task it describes.
+Run `forerunner doc arch-review` — outputs the assembled prompt bundle to stdout. Read this output and execute the architecture review task it describes.
 
 Without CLI, get the prompt from:
 - `src/codeforerunner/prompts/tasks/arch-review.md`
