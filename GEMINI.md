@@ -31,10 +31,10 @@ Run any task via `forerunner doc <task>`, or use the installed Gemini extension 
 
 ```bash
 forerunner doc <task>         # Get composed prompt for a task
-forerunner generate <task>    # Call configured provider directly
+forerunner refresh            # Output all doc-refresh prompts in sequence
 forerunner check              # Run drift-detection rules
 forerunner doctor             # Health report
-forerunner install gemini     # Install skills to Gemini config dir
+gemini extensions install https://github.com/derek-palmer/codeforerunner  # Install the skills
 ```
 
 ## Config
