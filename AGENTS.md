@@ -26,7 +26,7 @@
 - `.venv/bin/forerunner doc <task>` — emit a resolved prompt bundle (base + partials + task) to stdout.
 - `.venv/bin/forerunner init [--full | --agents-only]` — emit the agent-onboarding bundle (with optional scan prepended).
 - `.venv/bin/forerunner mcp-server` — serve prompt bundles as MCP tools over stdio JSON-RPC; `tools/call` for non-exempt tasks requires a prior `scan` call.
-- `.venv/bin/forerunner check` — run drift rules against tracked docs when `forerunner.config.yaml` is present.
+- `.venv/bin/forerunner check` — run drift rules against tracked docs when `forerunner.config.yaml` is present; `--json` prints the report the check task reads (findings, unresolved docs, configured windows, version-audit age) with the same exit codes.
 - `.venv/bin/forerunner generate <task> [--stream]` — resolve bundle and call configured provider; stream output token-by-token with `--stream`.
 - `.venv/bin/forerunner doctor [--fix]` — health report; `--fix` writes starter `forerunner.config.yaml` if absent.
 - `.venv/bin/forerunner install <codex|claude|generic> [--check] [--marketplace]` — idempotent skill or marketplace install with body-parity check (V10) and managed-region markers (V12). `generic` requires `--path <dest>`.

@@ -1,6 +1,7 @@
 """Freshness resolver (stamp > git > unknown) and the RS1 doc-age and RS2 out-of-sync rules."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -805,3 +806,205 @@ def test_cli_blocks_on_a_watched_doc_that_is_out_of_sync(tmp_path, capsys):
     _write(tmp_path, "forerunner.config.yaml", WATCH_YAML)
     assert main(["--repo", str(tmp_path), "check"]) == 1
     assert "docs/api.md:1: [BLOCK MEDIUM] RS2-readme-out-of-sync" in capsys.readouterr().err
+
+
+# ── `forerunner check --json`, the check task's source of dates ───────────────
+
+
+def _json_report(repo: Path, capsys, expected_rc: int) -> dict:
+    """Run the check with --json; stdout must be one JSON object and stderr empty."""
+    assert main(["--repo", str(repo), "check", "--json"]) == expected_rc
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    return json.loads(captured.out)
+
+
+def _statuses(rows: list[dict]) -> dict[str, str]:
+    return {row["path"]: row["status"] for row in rows}
+
+
+def test_json_reports_age_and_sync_findings_as_stale(tmp_path, capsys):
+    _commit(tmp_path, "README.md", "# R\n", NOW - timedelta(days=400))
+    _commit(tmp_path, "src/a.py", "x = 1\n", NOW - timedelta(days=300))
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML)
+    report = _json_report(tmp_path, capsys, 1)
+    assert {(f["path"], f["rule_id"], f["status"]) for f in report["findings"]} == {
+        ("README.md", "RS1-stale-doc", "STALE"),
+        ("README.md", "RS2-readme-out-of-sync", "STALE"),
+    }
+    assert report["error"] is None and report["unresolved"] == []
+
+
+def test_json_reports_unknown_freshness_as_unverifiable_not_stale(tmp_path, capsys):
+    _commit(tmp_path, "README.md", "# R\n", datetime.now(timezone.utc))
+    _write(tmp_path, "docs/new.md", "# New\n")
+    _write(tmp_path, "docs/stamped.md", _stamp(f"{datetime.now(timezone.utc):%Y-%m-%d}"))
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML)
+    report = _json_report(tmp_path, capsys, 0)
+    assert report["findings"] == []
+    assert _statuses(report["unresolved"]) == {"docs/new.md": "UNVERIFIABLE"}
+
+
+@pytest.mark.parametrize(
+    "extra,expected",
+    [
+        ("", {"README.md", "docs/a.md", "AGENTS.md"}),
+        ("    ignore_paths: ['docs/*']\n", {"README.md", "AGENTS.md"}),
+        ("    enabled_rules: [RS1-stale-doc]\n", {"README.md", "docs/a.md"}),
+        ("    enabled_rules: [RS2-readme-out-of-sync]\n", {"README.md", "AGENTS.md"}),
+        ("    enabled_rules: [R1-no-cli]\n", set()),
+    ],
+    ids=["all", "ignored", "age-only", "sync-only", "neither"],
+)
+def test_json_unresolved_covers_only_docs_the_enabled_rules_date(
+    tmp_path, capsys, extra, expected
+):
+    _commit(tmp_path, "src/a.py", "x = 1\n", NOW)
+    for rel in ("README.md", "docs/a.md", "AGENTS.md"):
+        _write(tmp_path, rel, "# D\n")
+    watch = "      watch:\n        AGENTS.md: ['src/*.py']\n"
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML + watch + extra)
+    assert set(_statuses(_json_report(tmp_path, capsys, 0)["unresolved"])) == expected
+
+
+def test_json_never_reports_a_doc_of_unknown_freshness_as_stale(tmp_path, capsys):
+    _commit(tmp_path, "pyproject.toml", 'version = "1.0.0"\n', NOW)
+    for rel in ("README.md", "docs/version-audit.md"):
+        _write(tmp_path, rel, "codeforerunner==0.0.1\n")
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML)
+    report = _json_report(tmp_path, capsys, 1)
+    expected = {"README.md": "UNVERIFIABLE", "docs/version-audit.md": "UNVERIFIABLE"}
+    assert _statuses(report["findings"]) == expected
+    assert _statuses(report["unresolved"]) == expected
+
+    # Without the staleness rules, only the version audit's age is in question.
+    _write(tmp_path, "forerunner.config.yaml", "tasks: {}\n")
+    report = _json_report(tmp_path, capsys, 1)
+    assert _statuses(report["findings"]) == {**expected, "README.md": "STALE"}
+
+
+@pytest.mark.parametrize("rules", ["", "    enabled_rules: [RS2-readme-out-of-sync]\n"])
+def test_json_a_stamp_does_not_resolve_the_out_of_sync_rule(tmp_path, capsys, rules):
+    _commit(tmp_path, "src/a.py", "x = 1\n", NOW)
+    _write(tmp_path, "README.md", _stamp(f"{datetime.now(timezone.utc):%Y-%m-%d}"))
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML + rules)
+    report = _json_report(tmp_path, capsys, 0)
+    assert _statuses(report["unresolved"]) == {"README.md": "UNVERIFIABLE"}
+    assert "could not be compared" in report["unresolved"][0]["message"]
+
+
+def test_json_a_date_finding_keeps_an_uncommitted_doc_stale(tmp_path, capsys):
+    _commit(tmp_path, "src/a.py", "x = 1\n", NOW)
+    for rel in ("README.md", "docs/version-audit.md"):
+        _write(tmp_path, rel, _stamp("2020-01-01"))
+    watch = "      watch:\n        docs/version-audit.md: ['src/**']\n"
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML + watch)
+    report = _json_report(tmp_path, capsys, 1)
+    assert _statuses(report["findings"]) == {"README.md": "STALE", "docs/version-audit.md": "STALE"}
+    assert report["unresolved"] == []
+
+    # With the doc-age rule off, the audit's own window still settles its freshness.
+    rules = "    enabled_rules: [RS2-readme-out-of-sync]\n"
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML + watch + rules)
+    report = _json_report(tmp_path, capsys, 0)
+    assert report["version_audit"]["status"] == "STALE"
+    assert _statuses(report["unresolved"]) == {"README.md": "UNVERIFIABLE"}
+
+
+def test_json_does_not_offer_the_config_file_for_an_unmatched_glob(tmp_path, capsys):
+    _commit(tmp_path, "README.md", "# R\n", datetime.now(timezone.utc))
+    watch = "      watch:\n        README.md: ['nope/**']\n"
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML + watch)
+    report = _json_report(tmp_path, capsys, 1)
+    assert _statuses(report["findings"]) == {"forerunner.config.yaml": "UNVERIFIABLE"}
+
+
+def test_json_on_a_shallow_clone_resolves_nothing(tmp_path, capsys):
+    clone = _shallow_clone(tmp_path)
+    _write(clone, "forerunner.config.yaml", STALENESS_YAML)
+    _write(clone, "docs/version-audit.md", "# V\n")
+    _git(clone, "add", ".")
+    _git(clone, "commit", "-m", "audit")
+    report = _json_report(clone, capsys, 2)
+    assert "fetch-depth: 0" in report["error"]
+    assert report["findings"] == []
+    assert _statuses(report["unresolved"]) == {
+        "README.md": "UNVERIFIABLE",
+        "docs/version-audit.md": "UNVERIFIABLE",
+    }
+    assert report["version_audit"]["status"] == "UNVERIFIABLE"
+    assert report["staleness_window_days"] == 30
+
+
+def test_json_with_an_invalid_config_knows_no_windows(tmp_path, capsys):
+    _write(tmp_path, "README.md", "# R\n")
+    _write(tmp_path, "docs/version-audit.md", _stamp("2020-01-01"))
+    _write(tmp_path, "forerunner.config.yaml", "tasks: nope\n")
+    report = _json_report(tmp_path, capsys, 2)
+    assert report["configured"] is True and "invalid config" in report["error"]
+    assert report["staleness_window_days"] is None
+    assert report["version_audit_window_days"] is None
+    assert report["version_audit"]["status"] == "UNVERIFIABLE"
+    assert "README.md" in _statuses(report["unresolved"])
+
+
+def test_json_without_a_config_runs_no_rules_but_uses_the_default_audit_window(tmp_path, capsys):
+    _write(tmp_path, "README.md", "# R\n")
+    report = _json_report(tmp_path, capsys, 0)
+    assert report["configured"] is False
+    assert report["findings"] == [] and report["unresolved"] == []
+    assert report["staleness_window_days"] is None
+    assert report["version_audit_window_days"] == 30
+    assert report["version_audit"]["status"] == "MISSING"
+
+
+@pytest.mark.parametrize(
+    "window,expected", [(59, "STALE"), (60, "CURRENT")], ids=["past", "at-window"]
+)
+def test_version_audit_age_uses_the_configured_window(tmp_path, window, expected):
+    _write(tmp_path, "docs/version-audit.md", _stamp("2026-05-01T08:30:00Z"))
+    cfg = config.parse({"tasks": {"version_audit": {"stale_after_days": window}}})
+    report = check.report(tmp_path, cfg, [], now=NOW)
+    assert report["version_audit_window_days"] == window
+    assert report["version_audit"]["status"] == expected
+    assert f"stale_after_days is {window}" in report["version_audit"]["message"]
+
+
+def test_version_audit_of_unknown_age_is_unverifiable(tmp_path):
+    _write(tmp_path, "docs/version-audit.md", "# V\n")
+    report = check.report(tmp_path, None, [], now=NOW)
+    assert report["version_audit"]["status"] == "UNVERIFIABLE"
+
+
+def test_version_audit_age_never_affects_the_exit_code(tmp_path, capsys):
+    _write(tmp_path, "docs/version-audit.md", _stamp("2020-01-01"))
+    _write(tmp_path, "forerunner.config.yaml", "tasks: {}\n")
+    report = _json_report(tmp_path, capsys, 0)
+    assert report["version_audit"]["status"] == "STALE"
+    assert main(["--repo", str(tmp_path), "check"]) == 0
+    assert capsys.readouterr() == ("", "")
+
+
+def test_disabled_version_audit_has_no_row(tmp_path):
+    cfg = config.parse({"tasks": {"version_audit": {"enabled": False}}})
+    assert check.report(tmp_path, cfg, [], now=NOW)["version_audit"] is None
+    _write(tmp_path, "docs/version-audit.md", _stamp("2020-01-01T00:00:00Z"))
+    assert check.report(tmp_path, cfg, [], now=NOW)["version_audit"] is None
+
+
+def test_json_keeps_findings_made_before_a_later_rule_failed(tmp_path, capsys):
+    _write(tmp_path, "docs/api.md", _stamp("2020-01-01T00:00:00Z"))
+    _write(tmp_path, "docs/new.md", "# New\n")
+    _write(tmp_path, "forerunner.config.yaml", WATCH_YAML)  # RS2 fails: not a git repository
+    report = _json_report(tmp_path, capsys, 2)
+    assert "not a git repository" in report["error"]
+    assert [(f["path"], f["rule_id"], f["status"]) for f in report["findings"]] == [
+        ("docs/api.md", "RS1-stale-doc", "STALE")
+    ]
+    assert [u["path"] for u in report["unresolved"]] == ["docs/new.md"]
+
+
+def test_missing_audit_is_unverifiable_when_the_config_cannot_be_read(tmp_path, capsys):
+    _write(tmp_path, "forerunner.config.yaml", "tasks: [bad]\n")
+    report = _json_report(tmp_path, capsys, 2)
+    assert report["version_audit"]["status"] == "UNVERIFIABLE"  # it may be turned off

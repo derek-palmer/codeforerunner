@@ -3,16 +3,25 @@ from __future__ import annotations
 
 import fnmatch
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from codeforerunner import freshness
-from codeforerunner.config import CONFIG_FILENAME, CheckConfig
+from codeforerunner.config import CONFIG_FILENAME, CheckConfig, ForerunnerConfig
 
 
 class CheckError(Exception):
-    """The check could not run, as opposed to running and finding drift."""
+    """The check could not run, as opposed to running and finding drift.
+
+    `violations` holds what earlier rules found before the failure.
+    """
+
+    def __init__(self, message: str, violations: Sequence[Violation] = ()) -> None:
+        super().__init__(message)
+        self.violations = list(violations)
 
 
 @dataclass(frozen=True)
@@ -150,6 +159,7 @@ _STALE_DOC_SEVERITY = "MEDIUM"
 _OUT_OF_SYNC_RULE_ID = "RS2-readme-out-of-sync"
 _OUT_OF_SYNC_SEVERITY = "MEDIUM"
 _README = "README.md"
+_VERSION_AUDIT_DOC = "docs/version-audit.md"
 
 
 def _trigger_exists(repo: Path, patterns: tuple[str, ...]) -> bool:
@@ -318,11 +328,7 @@ def _check_out_of_sync(
         return []
     _require_full_history(repo)
     watch = config.staleness.watch
-    docs = [
-        rel
-        for rel in dict.fromkeys((_README, *watch))
-        if (repo / rel).is_file() and not _path_ignored(repo, repo / rel, config.ignore_paths)
-    ]
+    docs = _sync_docs(repo, config)
     violations: list[Violation] = []
     try:
         if not docs:
@@ -348,6 +354,16 @@ def _check_out_of_sync(
             "Run `git log --name-only` there to see why."
         ) from e
     return violations
+
+
+def _sync_docs(repo: Path, config: CheckConfig) -> list[str]:
+    """Return the repo-relative docs the out-of-sync rule covers: README plus watched docs."""
+    watch = config.staleness.watch if config.staleness else {}
+    return [
+        rel
+        for rel in dict.fromkeys((_README, *watch))
+        if (repo / rel).is_file() and not _path_ignored(repo, repo / rel, config.ignore_paths)
+    ]
 
 
 def _check_globs_match(repo: Path, rel: str, globs: tuple[str, ...]) -> list[Violation]:
@@ -411,7 +427,8 @@ def run(
     `config` filters rules via `enabled_rules` and skips docs matching `ignore_paths`.
     `None` config (default) preserves the pre-T25 behavior: all rules, no ignores.
     The doc-age and out-of-sync rules run only when `config.staleness` is set; age is
-    measured against `now` (default: current time). Raises CheckError when a rule cannot run.
+    measured against `now` (default: current time). Raises CheckError when a rule cannot run,
+    carrying what the earlier rules found.
     """
     repo = Path(repo)
     enabled = set(config.enabled_rules) if (config and config.enabled_rules is not None) else None
@@ -449,10 +466,14 @@ def run(
                     )
 
     violations.extend(_check_version_drift(repo, docs, ignore_patterns, enabled))
-    violations.extend(
-        _check_staleness(repo, docs, config, enabled, now or datetime.now(timezone.utc))
-    )
-    violations.extend(_check_out_of_sync(repo, config, enabled))
+    try:
+        violations.extend(
+            _check_staleness(repo, docs, config, enabled, now or datetime.now(timezone.utc))
+        )
+        violations.extend(_check_out_of_sync(repo, config, enabled))
+    except CheckError as e:
+        e.violations = violations
+        raise
     return violations
 
 
@@ -473,3 +494,137 @@ def format_violations(vs: list[Violation], config: CheckConfig | None = None) ->
         tier = "BLOCK" if is_blocking(v, config) else "WARN"
         lines.append(f"{v.path}:{v.line}: [{tier} {v.severity}] {v.rule_id}: {v.message}")
     return "\n".join(lines)
+
+
+def _dated_docs(repo: Path, config: CheckConfig) -> tuple[list[Path], list[Path]]:
+    """Return the docs the doc-age rule and the out-of-sync rule cover, empty for a rule that is off."""
+    if config.staleness is None:
+        return [], []
+    enabled = config.enabled_rules
+    aged: list[Path] = []
+    synced: list[Path] = []
+    if enabled is None or _STALE_DOC_RULE_ID in enabled:
+        aged = [d for d in _scanned_docs(repo) if not _path_ignored(repo, d, config.ignore_paths)]
+    if enabled is None or _OUT_OF_SYNC_RULE_ID in enabled:
+        synced = [repo / rel for rel in _sync_docs(repo, config)]
+    return aged, synced
+
+
+def _unresolved_docs(repo: Path, config: CheckConfig | None, error: str | None) -> dict[Path, str]:
+    """Map each doc that an enabled date rule could not judge to the reason.
+
+    Each rule is held to the date it needs: a stamp settles a doc's age, but the
+    out-of-sync rule compares commits. `config` is None when it could not be loaded.
+    """
+    aged, synced = _dated_docs(repo, config) if config else (_scanned_docs(repo), [])
+    if error is not None:
+        return dict.fromkeys([*aged, *synced], error)  # the rules did not finish
+    unresolved = {
+        doc: "no valid stamp and no commit date, so its age is unknown"
+        for doc in aged
+        if freshness.resolve(repo, doc).source is freshness.FreshnessSource.UNKNOWN
+    }
+    for doc in synced:
+        try:
+            committed = freshness.git_date(repo, doc)
+        except freshness.HistoryError:  # no repository, or no commits yet
+            committed = None
+        if committed is None:
+            unresolved.setdefault(
+                doc, "no commit date, so it could not be compared with the code it covers"
+            )
+    return unresolved
+
+
+def _version_audit_status(repo: Path, window: int | None, now: datetime) -> dict[str, str]:
+    """Classify the version audit's age against its window; None means the window is unknown."""
+
+    def row(status: str, message: str) -> dict[str, str]:
+        return {"path": _VERSION_AUDIT_DOC, "status": status, "message": message}
+
+    doc = repo / _VERSION_AUDIT_DOC
+    if window is None:  # the config is unreadable, so the audit may even be turned off
+        return row("UNVERIFIABLE", "the configured window could not be read")
+    if not doc.is_file():
+        return row("MISSING", "no version audit exists")
+    resolved = freshness.resolve(repo, doc)
+    age = resolved.age_days(now)
+    if resolved.updated is None or age is None:
+        return row("UNVERIFIABLE", "no valid stamp and no commit date, so its age is unknown")
+    if resolved.source is freshness.FreshnessSource.GIT and freshness.is_shallow(repo):
+        return row("UNVERIFIABLE", "no valid stamp, and commit dates are wrong in a shallow clone")
+    return row(
+        "STALE" if age > window else "CURRENT",
+        f"last updated {age} days ago ({resolved.updated:%Y-%m-%d}, from {resolved.source.value}); "
+        f"tasks.version_audit.stale_after_days is {window}",
+    )
+
+
+def report(
+    repo: Path,
+    config: ForerunnerConfig | None,
+    violations: list[Violation],
+    error: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Build the JSON-ready result of a check for the agent-facing check task.
+
+    Adds what the violations leave out: docs whose freshness could not be resolved, the
+    configured windows, and the version audit's age. `config` is None when there is no
+    config file (defaults apply), or when `error` says that it could not be loaded.
+
+    A doc is either unresolved or has STALE findings, never both. A date finding settles
+    its freshness; without one, its other findings are reported as UNVERIFIABLE.
+    """
+    if config is None and error is None:
+        config = ForerunnerConfig()
+    audit_window = config.version_audit.stale_after_days if config else None
+    staleness = config.check.staleness if config else None
+
+    # None when the config turns the audit off: nothing should ask for one.
+    version_audit = (
+        None
+        if config and not config.version_audit.enabled
+        else _version_audit_status(repo, audit_window, now or datetime.now(timezone.utc))
+    )
+    audit_status = version_audit["status"] if version_audit else None
+
+    unresolved = _unresolved_docs(repo, config.check if config else None, error)
+    for v in violations:
+        if v.rule_id in (_STALE_DOC_RULE_ID, _OUT_OF_SYNC_RULE_ID):
+            unresolved.pop(v.path, None)
+    if audit_status == "STALE":
+        unresolved.pop(repo / _VERSION_AUDIT_DOC, None)
+
+    # A bad watch glob is reported against the config file. Regenerating a doc cannot fix
+    # that; it only means the glob's code could not be compared.
+    unverifiable = {repo / CONFIG_FILENAME, *unresolved}
+    if audit_status == "UNVERIFIABLE":
+        unverifiable.add(repo / _VERSION_AUDIT_DOC)
+
+    return {
+        "configured": (repo / CONFIG_FILENAME).is_file(),
+        "error": error,
+        "staleness_window_days": staleness.stale_after_days if staleness else None,
+        "version_audit_window_days": audit_window,
+        "findings": [
+            {
+                "path": v.path.relative_to(repo).as_posix(),
+                "line": v.line,
+                "rule_id": v.rule_id,
+                "severity": v.severity,
+                "status": "UNVERIFIABLE" if v.path in unverifiable else "STALE",
+                "message": v.message,
+            }
+            for v in violations
+        ],
+        "unresolved": [
+            {
+                "path": d.relative_to(repo).as_posix(),
+                "status": "UNVERIFIABLE",
+                "message": message,
+            }
+            for d, message in unresolved.items()
+        ],
+        "version_audit": version_audit,
+    }

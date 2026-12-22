@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -94,27 +95,38 @@ def cmd_scan(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    """Run check rules when forerunner.config.yaml present. Silent no-op otherwise."""
+    """Run check rules when forerunner.config.yaml present. No-op otherwise.
+
+    `--json` changes only the output (one report on stdout), never the exit code.
+    """
     root = Path(args.repo).resolve() if args.repo else Path.cwd()
     from codeforerunner import check as _check
     from codeforerunner.config import ConfigError, load_from_repo
+    cfg = None
+    violations: list[_check.Violation] = []
+    error = None
     try:
         cfg = load_from_repo(root)
+        if cfg is not None:
+            violations = _check.run(root, cfg.check)
     except ConfigError as e:
-        print(f"forerunner check: invalid config: {e}", file=sys.stderr)
-        return 2
-    if cfg is None:
-        return 0
-    try:
-        violations = _check.run(root, cfg.check)
+        error = f"invalid config: {e}"
     except _check.CheckError as e:
-        print(f"forerunner check: could not run: {e}", file=sys.stderr)
+        error = f"could not run: {e}"
+        violations = e.violations
+
+    if args.json:
+        sys.stdout.write(json.dumps(_check.report(root, cfg, violations, error), indent=2) + "\n")
+    elif error is not None:
+        print(f"forerunner check: {error}", file=sys.stderr)
+    elif cfg is not None and violations:
+        sys.stderr.write(_check.format_violations(violations, cfg.check) + "\n")
+
+    if error is not None:
         return 2
-    if not violations:
-        return 0
-    sys.stderr.write(_check.format_violations(violations, cfg.check) + "\n")
     # Exit 1 only for block_on violations; warn_on-only output exits 0.
-    return 1 if any(_check.is_blocking(v, cfg.check) for v in violations) else 0
+    check_cfg = cfg.check if cfg is not None else None
+    return 1 if any(_check.is_blocking(v, check_cfg) for v in violations) else 0
 
 
 def cmd_mcp_server(args: argparse.Namespace) -> int:
@@ -198,6 +210,11 @@ def build_parser() -> argparse.ArgumentParser:
     s_doc.set_defaults(func=cmd_doc)
 
     s_check = sub.add_parser("check", parents=[repo_parent], help="run drift-detection rules against tracked docs")
+    s_check.add_argument(
+        "--json",
+        action="store_true",
+        help="print findings, unresolved docs, and configured windows as JSON on stdout",
+    )
     s_check.set_defaults(func=cmd_check)
 
     s_mcp = sub.add_parser("mcp-server", help="serve prompt bundles as MCP tools over stdio")

@@ -37,7 +37,7 @@ A release validation module that checks the packed npm artifact before publish, 
 _Avoid_: npm pack script, file list check
 
 **Refresh Gate**:
-The approval step in an interactive refresh where the agent presents the staleness check report and the user selects which STALE or MISSING docs to regenerate. UNVERIFIABLE docs are reported but never offered. The Refresh Gate is absent from batch refresh and skipped when `auto` is passed.
+The approval step in an interactive refresh where the agent presents the staleness check report and the user selects which STALE or MISSING docs to regenerate. STALE includes the rule engine's doc-age and out-of-sync findings as well as agent judgment. UNVERIFIABLE docs are reported but never offered. The Refresh Gate is absent from batch refresh and skipped when `auto` is passed.
 _Avoid_: Confirmation prompt, review step, interactive mode
 
 **Docs Index**:

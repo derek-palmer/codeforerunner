@@ -5,7 +5,8 @@ container version, and key dependency version. Cross-references against
 end-of-life data and produces a structured support status report.
 
 EOL data source: https://endoflife.date
-Re-run at least monthly. The check task flags this as stale after 30 days.
+Re-run when versions change. The check task flags this as stale once it is older than
+`tasks.version_audit.stale_after_days` in `forerunner.config.yaml`.
 
 ## Input
 - Scan result (pinned_versions_found block)
@@ -59,7 +60,7 @@ forerunner_task: version-audit
 ```
 
 # Version Audit
-_Re-run monthly or when versions change. Flagged as stale after 30 days._
+_Re-run when versions change, or once this audit is older than `tasks.version_audit.stale_after_days` in `forerunner.config.yaml`._
 
 ## Summary
 | Status                              | Count |

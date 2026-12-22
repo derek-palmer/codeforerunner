@@ -7,13 +7,17 @@ This prompt is the batch form (all bundles concatenated). When running via the `
 ## Steps (execute in order)
 
 1. **Scan** — Execute the scan task bundle. Capture the YAML output. All downstream tasks depend on it.
-2. **Check** — Execute the check task bundle using the scan result. Identify every doc with `STALE` or `MISSING` status.
+2. **Check** — Execute the check task bundle using the scan result and the findings from `forerunner check --json`. Identify every doc with a `STALE` or `MISSING` row, whether it came from the rule engine or agent judgment.
 3. **Generate / update** — For each stale or missing doc, run the corresponding task bundle in this order:
    `api-docs` → `stack-docs` → `diagrams` → `flows` → `version-audit` → `audit` → `readme`
-   Skip any task whose check status is `CURRENT`, **except `readme`**: run `readme` if its own
-   check status is `STALE`/`MISSING` *or* any other task in this step ran, so the Docs Index
-   reflects docs generated earlier in the same pass. Skip `readme` only when it was `CURRENT`
+   Skip any task whose check status is `CURRENT`, **except `readme`**: unless README is
+   `UNVERIFIABLE`, run `readme` if its own check status is `STALE`/`MISSING` *or* any other task in
+   this step ran, so the Docs Index reflects docs generated earlier in the same pass. Skip `readme` when it was `CURRENT`
    and no other task ran.
+   Never regenerate an `UNVERIFIABLE` doc; report it as a gap. This includes README even when other
+   tasks ran: note in the summary that its Docs Index may be out of date. If no task in
+   this sequence writes a stale doc, leave it unchanged and list it in the summary: `AGENTS.md` and
+   `CONTEXT.md` need the `init-agent-onboarding` task, any other doc needs a manual edit.
    Note: `changelog` and `review` are on-demand tasks excluded from automated refresh.
 
 ## Rules

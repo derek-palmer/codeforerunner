@@ -87,7 +87,7 @@ pip install codeforerunner
 | `forerunner scan` | Resolve scan bundle to stdout. |
 | `forerunner doc <task>` | Resolve `base + partials + task` bundle to stdout. |
 | `forerunner refresh` | Output scan + check + all doc-task bundles in sequence for a full doc refresh. |
-| `forerunner check` | Run drift-detection rules; no-op without `forerunner.config.yaml`. |
+| `forerunner check [--json]` | Run drift-detection rules; no-op without `forerunner.config.yaml`. `--json` prints the findings the check task reads. |
 | `forerunner doctor` | Health report: skill parity, config. Add `--fix` to write a starter config. |
 | `forerunner mcp-server` | Serve prompt bundles as MCP tools over stdio (JSON-RPC 2.0). |
 | `forerunner install <agent>` | Install canonical skill into agent-specific directory. Add `--all` for all per-task skills. |
