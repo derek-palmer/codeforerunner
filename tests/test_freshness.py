@@ -867,6 +867,50 @@ def test_json_unresolved_covers_only_docs_the_enabled_rules_date(
     assert set(_statuses(_json_report(tmp_path, capsys, 0)["unresolved"])) == expected
 
 
+def test_json_never_reports_a_doc_of_unknown_freshness_as_stale(tmp_path, capsys):
+    _commit(tmp_path, "pyproject.toml", 'version = "1.0.0"\n', NOW)
+    for rel in ("README.md", "docs/version-audit.md"):
+        _write(tmp_path, rel, "codeforerunner==0.0.1\n")
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML)
+    report = _json_report(tmp_path, capsys, 1)
+    expected = {"README.md": "UNVERIFIABLE", "docs/version-audit.md": "UNVERIFIABLE"}
+    assert _statuses(report["findings"]) == expected
+    assert _statuses(report["unresolved"]) == expected
+
+    # Without the staleness rules, only the version audit's age is in question.
+    _write(tmp_path, "forerunner.config.yaml", "tasks: {}\n")
+    report = _json_report(tmp_path, capsys, 1)
+    assert _statuses(report["findings"]) == {**expected, "README.md": "STALE"}
+
+
+@pytest.mark.parametrize("rules", ["", "    enabled_rules: [RS2-readme-out-of-sync]\n"])
+def test_json_a_stamp_does_not_resolve_the_out_of_sync_rule(tmp_path, capsys, rules):
+    _commit(tmp_path, "src/a.py", "x = 1\n", NOW)
+    _write(tmp_path, "README.md", _stamp(f"{datetime.now(timezone.utc):%Y-%m-%d}"))
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML + rules)
+    report = _json_report(tmp_path, capsys, 0)
+    assert _statuses(report["unresolved"]) == {"README.md": "UNVERIFIABLE"}
+    assert "could not be compared" in report["unresolved"][0]["message"]
+
+
+def test_json_a_date_finding_keeps_an_uncommitted_doc_stale(tmp_path, capsys):
+    _commit(tmp_path, "src/a.py", "x = 1\n", NOW)
+    for rel in ("README.md", "docs/version-audit.md"):
+        _write(tmp_path, rel, _stamp("2020-01-01"))
+    watch = "      watch:\n        docs/version-audit.md: ['src/**']\n"
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML + watch)
+    report = _json_report(tmp_path, capsys, 1)
+    assert _statuses(report["findings"]) == {"README.md": "STALE", "docs/version-audit.md": "STALE"}
+    assert report["unresolved"] == []
+
+    # With the doc-age rule off, the audit's own window still settles its freshness.
+    rules = "    enabled_rules: [RS2-readme-out-of-sync]\n"
+    _write(tmp_path, "forerunner.config.yaml", STALENESS_YAML + watch + rules)
+    report = _json_report(tmp_path, capsys, 0)
+    assert report["version_audit"]["status"] == "STALE"
+    assert _statuses(report["unresolved"]) == {"README.md": "UNVERIFIABLE"}
+
+
 def test_json_does_not_offer_the_config_file_for_an_unmatched_glob(tmp_path, capsys):
     _commit(tmp_path, "README.md", "# R\n", datetime.now(timezone.utc))
     watch = "      watch:\n        README.md: ['nope/**']\n"

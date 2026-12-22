@@ -33,8 +33,9 @@ Without CLI, get the prompt from the files below. The rules cannot run then: say
 **Your judgment:** README accuracy · API docs accuracy · Diagram accuracy · Undocumented new modules · Docs referencing removed files
 
 - Doc-age and out-of-sync findings are STALE, so the Refresh Gate offers them. Prose that still reads correctly does not cancel them.
-- Docs listed under `unresolved` are UNVERIFIABLE, never STALE or CURRENT, unless another finding makes them STALE. UNVERIFIABLE docs are not offered for regeneration.
+- Docs listed under `unresolved` are UNVERIFIABLE, never STALE or CURRENT. Mark your own findings on them UNVERIFIABLE too. UNVERIFIABLE docs are not offered for regeneration.
+- The `version_audit` row is copied even when it is CURRENT and the audit has other findings; those decide the doc's status.
 
 ## Output
 
-Staleness report with file-level classification. Each row names its source, `rule engine (<rule_id>)` or `agent judgment`. The summary states the configured doc-age and version-audit windows from the JSON, never an assumed number of days. STALE findings include specific mismatch descriptions. Write to stdout or `.forerunner/check-report.md`. Exit non-zero when STALE or MISSING findings exceed threshold.
+Staleness report with file-level classification. Each row names its source: `rule engine (<rule_id>)`, plain `rule engine` for `unresolved` and `version_audit` rows (they have no rule ID), or `agent judgment`. The summary states the configured doc-age and version-audit windows from the JSON, never an assumed number of days. STALE findings include specific mismatch descriptions. Write to stdout or `.forerunner/check-report.md`. Exit non-zero when STALE or MISSING findings exceed threshold.

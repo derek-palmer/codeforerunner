@@ -169,14 +169,16 @@ docs/api.md:1: [BLOCK MEDIUM] RS2-readme-out-of-sync: watched code last committe
 |--------|---------------|--------|
 | Rule engine | Doc age (`RS1-stale-doc`), docs behind their code (`RS2-readme-out-of-sync`), pattern drift, and version-pin drift | `STALE` |
 | Rule engine | Age of `docs/version-audit.md`, against `tasks.version_audit.stale_after_days` (default 30) | `STALE` or `CURRENT`; `MISSING` if there is no audit |
-| Rule engine | Docs whose freshness could not be resolved, and `watch` globs that match no file | `UNVERIFIABLE` |
+| Rule engine | Docs whose freshness could not be resolved, docs with no commit to compare with their code, and `watch` globs that match no file | `UNVERIFIABLE` |
 | Agent judgment | Whether the text still matches the code: setup steps, env vars, endpoints, diagrams, undocumented or removed modules | Any |
 
 The rule engine owns dates and the agent never works them out itself. A doc with a `STALE` row from either source is stale, even if the agent finds the text accurate. The report also states the configured windows.
 
-`/forerunner-refresh` offers `STALE` and `MISSING` docs for regeneration. `UNVERIFIABLE` docs are reported but not offered, because an unknown date is not evidence that a doc is stale.
+If a date rule could not judge a doc, everything found in it is reported as `UNVERIFIABLE`, including pattern drift and the agent's findings. A new README, for example, has no commit to compare with its code, even if it is stamped. Commit it and the next check can judge it. The exception is a doc that another date finding already shows to be stale: it stays `STALE`.
 
-The agent gets the rule findings from `forerunner check --json`, which prints one JSON object to stdout: the violations in `findings`, docs of unknown freshness in `unresolved`, the version audit's status in `version_audit`, and both windows. Exit codes are the same as without the flag. If the check could not run, `error` says why and every doc the staleness rules cover is listed as `unresolved`.
+`/forerunner-refresh` offers `STALE` and `MISSING` docs for regeneration. `UNVERIFIABLE` docs are reported but not offered, because an unknown date is not evidence that a doc is stale. README is normally rebuilt whenever another doc is, to keep its index of docs current, but not while it is `UNVERIFIABLE`.
+
+The agent gets the rule findings from `forerunner check --json`, which prints one JSON object to stdout: the violations in `findings`, docs a date rule could not judge in `unresolved`, the version audit's status in `version_audit`, and both windows. Exit codes are the same as without the flag. If the check could not run, `error` says why and every doc the staleness rules cover is listed as `unresolved`, except a version audit whose stamp already shows it to be stale.
 
 The version audit's age appears only in this JSON. It is not a drift rule, so it never affects the exit code. It is reported even without `forerunner.config.yaml`, when no rules run.
 

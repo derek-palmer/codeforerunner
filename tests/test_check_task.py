@@ -33,7 +33,15 @@ def test_surface_reads_the_rule_engine_report(path):
 def test_check_rows_name_their_source(path):
     text = path.read_text(encoding="utf-8")
     assert "rule engine (<rule_id>)" in text
+    assert "`rule engine` for `unresolved` and `version_audit` rows" in text  # no rule_id there
     assert "agent judgment" in text
+
+
+@pytest.mark.parametrize("path", REFRESH_SURFACES, ids=_id)
+def test_refresh_never_rebuilds_an_unverifiable_readme(path):
+    text = path.read_text(encoding="utf-8")
+    assert "its Docs Index may be out of date" in text
+    assert "Skip `readme` only when" not in text
 
 
 @pytest.mark.parametrize("path", CHECK_SURFACES + AUDIT_SURFACES, ids=_id)

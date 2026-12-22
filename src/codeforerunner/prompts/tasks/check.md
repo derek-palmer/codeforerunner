@@ -19,8 +19,8 @@ blocking findings, not a failed command; exit code 2 means `error` is set.
 
 | Field                       | Use in the report                                                   |
 |-----------------------------|---------------------------------------------------------------------|
-| `findings[]`                | One row each, with the given `status`, `rule_id`, and `message`      |
-| `unresolved[]`              | One UNVERIFIABLE row each: the doc's freshness could not be resolved |
+| `findings[]`                | One row each, with the given `status`, `rule_id`, and `message`     |
+| `unresolved[]`              | One UNVERIFIABLE row each: a date rule could not judge the doc      |
 | `version_audit`             | One row with the given `status` and `message`                       |
 | `staleness_window_days`     | The configured doc-age window; null means not configured            |
 | `version_audit_window_days` | The configured version-audit window; null means it could not be read |
@@ -32,8 +32,8 @@ an empty `findings` list does not mean the docs are clean.
 
 If the command is unavailable or prints no JSON, say in the report that the rules did not run and
 do not estimate dates. An existing version audit is then UNVERIFIABLE. If `forerunner.config.yaml`
-sets `tasks.check.staleness`, so is every other doc you do not find STALE. Take the windows from
-that file, or report them as unknown.
+sets `tasks.check.staleness`, so is every other existing doc. Take the windows from that file, or
+report them as unknown.
 
 ## Step 2: Judge What the Engine Cannot
 1. README accuracy: do setup steps, env vars, and usage match current codebase?
@@ -56,9 +56,12 @@ that file, or report them as unknown.
   `rule engine` for `unresolved` and `version_audit` rows, or `agent judgment` for your own.
 - A document with any STALE row is STALE, whichever source it came from. Your reading that the prose
   is still accurate does not cancel a rule-engine finding.
-- Unknown freshness is never STALE. A document in `unresolved` with no STALE row is UNVERIFIABLE, not
-  CURRENT, even if its prose looks right.
-- Give a document a CURRENT row only when neither source has a finding for it.
+- Unknown freshness is never STALE. A document is UNVERIFIABLE if it is in `unresolved` or its
+  `version_audit` status is UNVERIFIABLE. Mark your own rows for it UNVERIFIABLE too, never STALE or
+  CURRENT, and still describe any problem you found under Issue.
+- Always copy the `version_audit` row, even when it is CURRENT and the audit has other rows. CURRENT
+  there means only that the audit is within its own window; the other rows decide the document's status.
+- Write a CURRENT row of your own only when neither source has a finding for the document.
 - STALE and MISSING documents are what the Refresh Gate offers for regeneration. UNVERIFIABLE ones are
   reported only: never recommend regenerating them.
 - A finding against `forerunner.config.yaml` is a config problem. Recommend fixing the config.

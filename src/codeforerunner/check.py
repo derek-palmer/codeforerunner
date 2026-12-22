@@ -483,17 +483,44 @@ def format_violations(vs: list[Violation], config: CheckConfig | None = None) ->
     return "\n".join(lines)
 
 
-def _dated_docs(repo: Path, config: CheckConfig) -> list[Path]:
-    """Return the docs covered by whichever staleness rules are on."""
+def _dated_docs(repo: Path, config: CheckConfig) -> tuple[list[Path], list[Path]]:
+    """Return the docs the doc-age rule and the out-of-sync rule cover, empty for a rule that is off."""
     if config.staleness is None:
-        return []
+        return [], []
     enabled = config.enabled_rules
-    docs: list[Path] = []
+    aged: list[Path] = []
+    synced: list[Path] = []
     if enabled is None or _STALE_DOC_RULE_ID in enabled:
-        docs += [d for d in _scanned_docs(repo) if not _path_ignored(repo, d, config.ignore_paths)]
+        aged = [d for d in _scanned_docs(repo) if not _path_ignored(repo, d, config.ignore_paths)]
     if enabled is None or _OUT_OF_SYNC_RULE_ID in enabled:
-        docs += [repo / rel for rel in _sync_docs(repo, config)]
-    return list(dict.fromkeys(docs))
+        synced = [repo / rel for rel in _sync_docs(repo, config)]
+    return aged, synced
+
+
+def _unresolved_docs(repo: Path, config: CheckConfig | None, error: str | None) -> dict[Path, str]:
+    """Map each doc that an enabled date rule could not judge to the reason.
+
+    Each rule is held to the date it needs: a stamp settles a doc's age, but the
+    out-of-sync rule compares commits. `config` is None when it could not be loaded.
+    """
+    aged, synced = _dated_docs(repo, config) if config else (_scanned_docs(repo), [])
+    if error is not None:
+        return dict.fromkeys([*aged, *synced], error)  # the rules did not finish
+    unresolved = {
+        doc: "no valid stamp and no commit date, so its age is unknown"
+        for doc in aged
+        if freshness.resolve(repo, doc).source is freshness.FreshnessSource.UNKNOWN
+    }
+    for doc in synced:
+        try:
+            committed = freshness.git_date(repo, doc)
+        except freshness.HistoryError:  # no repository, or no commits yet
+            committed = None
+        if committed is None:
+            unresolved.setdefault(
+                doc, "no commit date, so it could not be compared with the code it covers"
+            )
+    return unresolved
 
 
 def _version_audit_status(repo: Path, window: int | None, now: datetime) -> dict[str, str]:
@@ -532,19 +559,29 @@ def report(
     Adds what the violations leave out: docs whose freshness could not be resolved, the
     configured windows, and the version audit's age. `config` is None when there is no
     config file (defaults apply), or when `error` says that it could not be loaded.
+
+    A doc is either unresolved or has STALE findings, never both. A date finding settles
+    its freshness; without one, its other findings are reported as UNVERIFIABLE.
     """
     if config is None and error is None:
         config = ForerunnerConfig()
     audit_window = config.version_audit.stale_after_days if config else None
     staleness = config.check.staleness if config else None
 
-    dated = _dated_docs(repo, config.check) if config else _scanned_docs(repo)
-    if error is None:
-        unresolved = [
-            d for d in dated if freshness.resolve(repo, d).source is freshness.FreshnessSource.UNKNOWN
-        ]
-    else:
-        unresolved = dated  # the rules did not finish, so no doc was cleared
+    version_audit = _version_audit_status(repo, audit_window, now or datetime.now(timezone.utc))
+
+    unresolved = _unresolved_docs(repo, config.check if config else None, error)
+    for v in violations:
+        if v.rule_id in (_STALE_DOC_RULE_ID, _OUT_OF_SYNC_RULE_ID):
+            unresolved.pop(v.path, None)
+    if version_audit["status"] == "STALE":
+        unresolved.pop(repo / _VERSION_AUDIT_DOC, None)
+
+    # A bad watch glob is reported against the config file. Regenerating a doc cannot fix
+    # that; it only means the glob's code could not be compared.
+    unverifiable = {repo / CONFIG_FILENAME, *unresolved}
+    if version_audit["status"] == "UNVERIFIABLE":
+        unverifiable.add(repo / _VERSION_AUDIT_DOC)
 
     return {
         "configured": (repo / CONFIG_FILENAME).is_file(),
@@ -557,9 +594,7 @@ def report(
                 "line": v.line,
                 "rule_id": v.rule_id,
                 "severity": v.severity,
-                # A bad watch glob is reported against the config file. Regenerating a doc
-                # cannot fix that; it only means the glob's code could not be compared.
-                "status": "UNVERIFIABLE" if v.path == repo / CONFIG_FILENAME else "STALE",
+                "status": "UNVERIFIABLE" if v.path in unverifiable else "STALE",
                 "message": v.message,
             }
             for v in violations
@@ -568,11 +603,9 @@ def report(
             {
                 "path": d.relative_to(repo).as_posix(),
                 "status": "UNVERIFIABLE",
-                "message": error or "no valid stamp and no commit date, so its age is unknown",
+                "message": message,
             }
-            for d in unresolved
+            for d, message in unresolved.items()
         ],
-        "version_audit": _version_audit_status(
-            repo, audit_window, now or datetime.now(timezone.utc)
-        ),
+        "version_audit": version_audit,
     }

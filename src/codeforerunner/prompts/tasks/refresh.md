@@ -12,9 +12,10 @@ This prompt is the batch form (all bundles concatenated). When running via the `
    `api-docs` → `stack-docs` → `diagrams` → `flows` → `version-audit` → `audit` → `readme`
    Skip any task whose check status is `CURRENT`, **except `readme`**: run `readme` if its own
    check status is `STALE`/`MISSING` *or* any other task in this step ran, so the Docs Index
-   reflects docs generated earlier in the same pass. Skip `readme` only when it was `CURRENT`
+   reflects docs generated earlier in the same pass. Skip `readme` when it was `CURRENT`
    and no other task ran.
-   Never regenerate a doc that is only `UNVERIFIABLE`; report it as a gap. If no task writes a stale
+   Never regenerate an `UNVERIFIABLE` doc; report it as a gap. This includes README even when other
+   tasks ran: note in the summary that its Docs Index may be out of date. If no task writes a stale
    doc (it is hand-written), leave it unchanged and list it in the summary as needing a manual edit.
    Note: `changelog` and `review` are on-demand tasks excluded from automated refresh.
 

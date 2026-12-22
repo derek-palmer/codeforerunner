@@ -29,7 +29,8 @@ Run each step in order, processing the result before moving to the next:
    - `forerunner doc audit`
    - `forerunner doc readme`
    - If no task writes an approved doc (it is hand-written), leave it unchanged and list it in the summary as needing a manual edit.
-   - Run order follows this sequence regardless of selection order. Skip any task whose check status is `CURRENT` or that the user declined at the gate — **except `readme`**: run it if it was approved/stale/missing *or* if any other task above ran, so the Docs Index reflects docs generated earlier in this same pass. Skip `readme` only when it was `CURRENT` and nothing else ran.
+   - Run order follows this sequence regardless of selection order. Skip any task whose check status is `CURRENT` or `UNVERIFIABLE`, or that the user declined at the gate — **except `readme`**: run it if it was approved/stale/missing *or* if any other task above ran, so the Docs Index reflects docs generated earlier in this same pass. Skip `readme` when it was `CURRENT` and nothing else ran.
+   - Never run `readme` when README is `UNVERIFIABLE`, even if other tasks ran: it was not offered at the gate. Note in the summary that its Docs Index may be out of date.
 
 `changelog` and `review` are on-demand tasks — exclude from automated refresh and never offer them at the gate.
 
