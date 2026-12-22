@@ -1,6 +1,6 @@
 # Roadmap
 
-All phases complete. Work items are tracked as GitHub Issues in `derek-palmer/codeforerunner`.
+All phases complete; P10 was later removed. Work items are tracked as GitHub Issues in `derek-palmer/codeforerunner`.
 
 ## P0: Repo Truth Cleanup
 
@@ -82,18 +82,15 @@ Status: complete.
 Status: complete.
 
 - `forerunner --version` reports package version.
-- `forerunner doctor` reports skill body parity, marketplace validation, installed destinations, config loadability, and provider API key status.
+- `forerunner doctor` reports skill body parity, marketplace validation, installed destinations, and config loadability. (Provider API key status was removed with P10 in v0.4.4.)
 - Workflow YAML parse test catches simple CI syntax issues without requiring `actionlint`.
 - `CHANGELOG.md` records release-ready surfaces.
 
 ## P10: Model Runtime
 
-Status: complete.
+Status: removed in v0.4.4 (#36).
 
-- Provider abstraction under `src/codeforerunner/providers/`.
-- `forerunner generate <task>` resolves a prompt bundle and calls the configured provider.
-- `forerunner.config.yaml` supports per-provider `api_key_env` overrides.
-- `forerunner doctor` warns when the configured provider key is missing.
+- The CLI could call a configured model provider directly. It no longer does: the host agent is always the model, and `forerunner doc <task>` outputs the prompt bundle for it.
 
 ## P11: Release
 
@@ -116,5 +113,5 @@ Status: complete.
 - Inverse drift rules (RI1, RI5, RI7): fire when docs claim a feature that is absent from the repo.
 - Version-pin drift rule (RV1): flags `codeforerunner==X.Y.Z` pins in docs that differ from `pyproject.toml`; skips `CHANGELOG.md`.
 - `forerunner doctor --fix`: writes a starter `forerunner.config.yaml` (R1–R5, R7, R8 enabled) when none exists.
-- `forerunner generate --stream`: streams output token-by-token for all four providers (Anthropic SSE, OpenAI SSE, Google `streamGenerateContent?alt=sse`, Ollama NDJSON).
+- Token streaming for direct model calls: removed with P10 in v0.4.4.
 - `action.yml` composite GitHub Action: `uses: derek-palmer/codeforerunner@vX.Y.Z` installs and runs `forerunner check`; no-op without `forerunner.config.yaml`.
