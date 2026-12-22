@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from enum import Enum
@@ -36,6 +37,10 @@ _GIT_REPO_ENV = frozenset(
 )
 
 
+class HistoryError(Exception):
+    """Raised when git cannot read history, which is not the same as empty history."""
+
+
 class FreshnessSource(Enum):
     """Where a doc's resolved date came from."""
 
@@ -58,11 +63,12 @@ class Freshness:
         return (now - self.updated).days
 
 
-def _git(repo: Path, *args: str) -> str | None:
+def _git(repo: Path, *args: str, stdin: str = "") -> str | None:
     """Run a git command in repo; return stripped stdout, or None if it cannot run."""
     try:
         out = subprocess.run(
             ["git", "-C", str(repo), *args],
+            input=stdin,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -150,14 +156,44 @@ def _stamp_date(doc: Path) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def _git_date(repo: Path, doc: Path) -> datetime | None:
-    """Return the committer date of the last commit touching doc, or None if not in HEAD."""
+def _git_history(repo: Path, *args: str, stdin: str = "") -> str:
+    """Run a git history query; raise HistoryError if it fails, so failure never reads as empty."""
+    out = _git(repo, *args, stdin=stdin)
+    if out is None:
+        raise HistoryError(f"git could not read the history of {repo}")
+    return out
+
+
+def has_commits(repo: Path) -> bool:
+    """Return False outside a git repository or before its first commit.
+
+    Raises HistoryError if repo is a git repository that git cannot read.
+    """
+    git_dir = _find_git_dir(repo)
+    if git_dir is None:
+        return False
+    _git_history(repo, "rev-parse", "--git-dir")
+    if _git(repo, "rev-parse", "--verify", "--quiet", "HEAD") is not None:
+        return True
+    # A branch with no commits has no ref file; one that exists but does not resolve is broken.
+    if (git_dir / _git_history(repo, "symbolic-ref", "HEAD")).exists():
+        raise HistoryError(f"git could not read the history of {repo}")
+    return False
+
+
+def git_date(repo: Path, doc: Path) -> datetime | None:
+    """Return the committer date of the last commit touching doc, or None if not in HEAD.
+
+    Raises HistoryError when git cannot tell, including outside a repo with commits.
+    """
     rel = doc.relative_to(repo).as_posix()
     # A new doc at a previously deleted path would otherwise get the deletion's date.
     # Only a blob counts: the path may have been a directory in HEAD.
-    if _git(repo, "cat-file", "-t", f"HEAD:./{rel}") != "blob":
+    # `ls-tree` succeeds with no output for an absent path, so failure is never "absent".
+    entry = _git_history(repo, "--literal-pathspecs", "ls-tree", "HEAD", "--", rel)
+    if entry.split()[1:2] != ["blob"]:
         return None
-    out = _git(
+    out = _git_history(
         repo,
         "--literal-pathspecs",
         "log",
@@ -167,12 +203,71 @@ def _git_date(repo: Path, doc: Path) -> datetime | None:
         "--",
         rel,
     )
-    if not out:
-        return None
+    return _from_epoch(out) if out else None
+
+
+def _from_epoch(seconds: str) -> datetime | None:
+    """Convert git's `%ct` output to a UTC datetime, or None if out of range."""
     try:
-        return datetime.fromtimestamp(int(out), tz=timezone.utc)
+        return datetime.fromtimestamp(int(seconds), tz=timezone.utc)
     except (ValueError, OverflowError, OSError):
         return None
+
+
+def newest_commit_after(
+    repo: Path, after: datetime, counts: Callable[[str], bool]
+) -> datetime | None:
+    """Return the date of the newest commit later than `after` that touches a counted path.
+
+    `counts` receives each changed path relative to repo. None means no such commit.
+    Like `git_date`, this is only meaningful on a full clone. Raises HistoryError when
+    git fails.
+    """
+    # Filter dates here, not with `--since`: that stops at the first older commit, so one
+    # skewed clock would hide newer commits behind it. (`--since-as-filter` needs git 2.37.)
+    history = _git_history(
+        repo, "log", "--no-show-signature", "--no-follow", "--format=%H %ct", "--", "."
+    )
+    later: list[str] = []
+    for line in history.splitlines():
+        sha, seconds = line.split()
+        when = _from_epoch(seconds)
+        if when is not None and when > after:
+            later.append(sha)
+    if not later:
+        return None
+    # `-c` ignores `--relative` for merges, so take root-relative paths and strip the prefix.
+    prefix = _git_history(repo, "rev-parse", "--show-prefix")
+    out = _git_history(
+        repo,
+        "-c",
+        "diff.relative=false",
+        "log",
+        "--no-walk",
+        "--stdin",
+        "--no-show-signature",
+        "--no-follow",
+        "-c",  # list what a merge itself changed; by default merges list nothing
+        "--name-only",
+        "--no-renames",
+        "-z",
+        "--format=/%ct",  # changed paths are never absolute, so `/` marks a commit
+        "--",
+        ".",
+        stdin="\n".join(later),
+    )
+    newest: datetime | None = None
+    committed: datetime | None = None
+    for token in out.split("\0"):
+        if token.startswith("/"):
+            committed = _from_epoch(token[1:])
+            continue
+        path = token.removeprefix("\n")  # git puts a newline before a commit's first path
+        if not path or committed is None or (newest is not None and committed <= newest):
+            continue
+        if counts(path.removeprefix(prefix)):
+            newest = committed
+    return newest
 
 
 def resolve(repo: Path, doc: Path) -> Freshness:
@@ -184,7 +279,10 @@ def resolve(repo: Path, doc: Path) -> Freshness:
     stamped = _stamp_date(doc)
     if stamped is not None:
         return Freshness(FreshnessSource.STAMP, stamped)
-    committed = _git_date(repo, doc)
+    try:
+        committed = git_date(repo, doc)
+    except HistoryError:
+        committed = None
     if committed is not None:
         return Freshness(FreshnessSource.GIT, committed)
     return Freshness(FreshnessSource.UNKNOWN)

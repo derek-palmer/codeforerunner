@@ -56,6 +56,10 @@ _Avoid_: Generated date, timestamp header, last-modified
 The resolved answer to "when was this doc last updated?": the Freshness Stamp if present, else the doc's last commit date, else unknown. Unknown is a real outcome, not a zero date: a doc of unknown freshness is UNVERIFIABLE and is never reported as stale. Commit dates are only usable with full history, so the doc-age check rule refuses to run on a shallow clone. Filesystem mtime is never a source.
 _Avoid_: Modification time, last-modified date
 
+**Out of Sync**:
+README's state when source code was committed after README's own last commit. Both sides are git dates; the Freshness Stamp is not consulted, because a hand edit resyncs README without regenerating it. Docs, `.forerunner/` artifacts, and ignored paths do not count as source code. Distinct from doc age: an old README in a repo with no newer code is in sync.
+_Avoid_: Stale (that is about age), outdated
+
 ## Example Dialogue
 
 Dev: "Run arch-review on this repo."

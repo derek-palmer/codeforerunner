@@ -20,7 +20,7 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class StalenessConfig:
-    """Doc-age rule configuration: days a doc may go untouched before it is flagged."""
+    """Opt-in for the doc-age and README-sync rules; the day window applies to age only."""
 
     stale_after_days: int
 
@@ -33,7 +33,7 @@ class CheckConfig:
     warn_on: tuple[str, ...] = ("LOW",)
     enabled_rules: tuple[str, ...] | None = None  # None = all rules enabled
     ignore_paths: tuple[str, ...] = ()
-    staleness: StalenessConfig | None = None  # None = doc-age rule does not run
+    staleness: StalenessConfig | None = None  # None = staleness rules do not run
 
 
 @dataclass(frozen=True)
