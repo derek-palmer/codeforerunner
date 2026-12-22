@@ -411,7 +411,7 @@ def test_sync_is_quiet_when_readme_has_no_git_date(tmp_path):
     assert _out_of_sync(tmp_path) == []  # untracked README
 
 
-@pytest.mark.parametrize("failing", ["--format=%H %ct", "--name-only"], ids=["dates", "paths"])
+@pytest.mark.parametrize("failing", ["--format=%ct", "--format=%H %ct", "--name-only"], ids=["readme", "dates", "paths"])
 def test_failed_history_query_is_an_error_not_a_pass(tmp_path, monkeypatch, failing):
     _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
     _commit(tmp_path, "a.py", "a\n", NOW)
@@ -421,6 +421,19 @@ def test_failed_history_query_is_an_error_not_a_pass(tmp_path, monkeypatch, fail
     )
     with pytest.raises(check.CheckError, match="git history"):
         _out_of_sync(tmp_path)
+
+
+def test_sync_is_an_error_when_a_git_repo_cannot_be_read(tmp_path, monkeypatch):
+    _commit(tmp_path, "README.md", "# Doc\n", NOW - HOUR)
+    _commit(tmp_path, "a.py", "a\n", NOW)
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(check.CheckError, match="git history"):
+        _out_of_sync(tmp_path)
+
+
+def test_sync_is_quiet_outside_a_git_repo(tmp_path):
+    _write(tmp_path, "README.md", "# Doc\n")
+    assert _out_of_sync(tmp_path) == []
 
 
 def test_cli_exits_2_when_git_cannot_list_changed_paths(tmp_path, capsys):

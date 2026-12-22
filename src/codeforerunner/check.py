@@ -314,10 +314,11 @@ def _check_readme_sync(
     readme = repo / "README.md"
     if not readme.is_file() or _path_ignored(repo, readme, config.ignore_paths):
         return []
-    updated = freshness.git_date(repo, readme)
-    if updated is None:
-        return []
     try:
+        freshness.require_readable(repo)
+        updated = freshness.git_date(repo, readme)
+        if updated is None:
+            return []
         newest = freshness.newest_commit_after(
             repo,
             updated,

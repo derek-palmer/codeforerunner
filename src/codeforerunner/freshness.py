@@ -156,14 +156,31 @@ def _stamp_date(doc: Path) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+def _git_history(repo: Path, *args: str, stdin: str = "") -> str:
+    """Run a git history query; raise HistoryError if it fails, so failure never reads as empty."""
+    out = _git(repo, *args, stdin=stdin)
+    if out is None:
+        raise HistoryError(f"git could not read the history of {repo}")
+    return out
+
+
+def require_readable(repo: Path) -> None:
+    """Raise HistoryError if repo is a git repository that git cannot read."""
+    if _find_git_dir(repo) is not None and _git(repo, "rev-parse", "--git-dir") is None:
+        raise HistoryError(f"git could not read the history of {repo}")
+
+
 def git_date(repo: Path, doc: Path) -> datetime | None:
-    """Return the committer date of the last commit touching doc, or None if not in HEAD."""
+    """Return the committer date of the last commit touching doc, or None if not in HEAD.
+
+    Raises HistoryError when doc is in HEAD but git cannot read its history.
+    """
     rel = doc.relative_to(repo).as_posix()
     # A new doc at a previously deleted path would otherwise get the deletion's date.
     # Only a blob counts: the path may have been a directory in HEAD.
     if _git(repo, "cat-file", "-t", f"HEAD:./{rel}") != "blob":
         return None
-    out = _git(
+    out = _git_history(
         repo,
         "--literal-pathspecs",
         "log",
@@ -182,14 +199,6 @@ def _from_epoch(seconds: str) -> datetime | None:
         return datetime.fromtimestamp(int(seconds), tz=timezone.utc)
     except (ValueError, OverflowError, OSError):
         return None
-
-
-def _git_history(repo: Path, *args: str, stdin: str = "") -> str:
-    """Run a git history query; raise HistoryError if it fails, so failure never reads as empty."""
-    out = _git(repo, *args, stdin=stdin)
-    if out is None:
-        raise HistoryError(f"git could not read the history of {repo}")
-    return out
 
 
 def newest_commit_after(
@@ -257,7 +266,10 @@ def resolve(repo: Path, doc: Path) -> Freshness:
     stamped = _stamp_date(doc)
     if stamped is not None:
         return Freshness(FreshnessSource.STAMP, stamped)
-    committed = git_date(repo, doc)
+    try:
+        committed = git_date(repo, doc)
+    except HistoryError:
+        committed = None
     if committed is not None:
         return Freshness(FreshnessSource.GIT, committed)
     return Freshness(FreshnessSource.UNKNOWN)
