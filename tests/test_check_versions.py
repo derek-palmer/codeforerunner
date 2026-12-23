@@ -1,8 +1,9 @@
-"""Tests for scripts/check_versions.py shim-pin detection and bump-version.sh shim updates."""
+"""Tests for scripts/check_versions.py drift detection and bump-version.sh shim updates."""
 
 from __future__ import annotations
 
-import importlib
+import dataclasses
+import importlib.util
 import json
 import re
 import shutil
@@ -12,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from codeforerunner import release_surfaces as rs
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 BUMP_SCRIPT = SCRIPTS / "bump-version.sh"
 
@@ -19,6 +22,8 @@ BUMP_SCRIPT = SCRIPTS / "bump-version.sh"
 @pytest.fixture(autouse=True)
 def _check_versions_module(monkeypatch):
     """Import check_versions without polluting sys.path permanently."""
+    # The script prepends src/ to sys.path; give it a copy that is dropped after the test.
+    monkeypatch.setattr(sys, "path", sys.path.copy())
     if "check_versions" not in sys.modules:
         spec = importlib.util.spec_from_file_location("check_versions", SCRIPTS / "check_versions.py")
         mod = importlib.util.module_from_spec(spec)
@@ -31,45 +36,62 @@ def _cv():
     return sys.modules["check_versions"]
 
 
-def test_read_install_sh_version_parses_pin(tmp_path, monkeypatch):
-    (tmp_path / "install.sh").write_text('NPM_PKG="codeforerunner@1.2.3"\nREPO_TAG="v1.2.3"\n')
+@pytest.fixture
+def checkout(tmp_path, monkeypatch):
+    """Copy of every manifest-declared version file, with check_versions pointed at it."""
     cv = _cv()
+    for surface in rs.version_bearing_surfaces():
+        rel = surface.version_source["file"]
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(cv.ROOT / rel, tmp_path / rel)
     monkeypatch.setattr(cv, "ROOT", tmp_path)
-    assert cv.read_install_sh_version() == "1.2.3"
-
-
-def test_read_install_ps1_version_parses_pin(tmp_path, monkeypatch):
-    (tmp_path / "install.ps1").write_text('$NpmPkg  = "codeforerunner@1.2.3"\n$RepoTag = "v1.2.3"\n')
-    cv = _cv()
-    monkeypatch.setattr(cv, "ROOT", tmp_path)
-    assert cv.read_install_ps1_version() == "1.2.3"
+    assert cv.main() == 0
+    return tmp_path
 
 
 def test_check_versions_passes_when_all_match():
+    # -S hides site-packages: publish workflows run the script before any install.
     result = subprocess.run(
-        [sys.executable, str(SCRIPTS / "check_versions.py")],
+        [sys.executable, "-S", str(SCRIPTS / "check_versions.py")],
         capture_output=True,
         text=True,
     )
-    assert result.returncode == 0
+    assert result.returncode == 0, result.stderr
     assert "All versions match." in result.stdout
-    assert "install.sh NPM_PKG" in result.stdout
-    assert "install.ps1 $NpmPkg" in result.stdout
+    for surface in rs.version_bearing_surfaces():
+        assert f"{surface.name} ({surface.version_source['file']})" in result.stdout
 
 
-def test_check_versions_fails_on_stale_shim_pin(tmp_path, monkeypatch):
-    cv = _cv()
-    root = cv.ROOT
-    for f in ["pyproject.toml", "package.json", "install.ps1"]:
-        shutil.copy(root / f, tmp_path / f)
-    shutil.copytree(root / "plugins", tmp_path / "plugins")
-    current_version = cv.read_install_sh_version()
-    stale_sh = (root / "install.sh").read_text().replace(
-        f"codeforerunner@{current_version}", "codeforerunner@0.0.1"
+@pytest.mark.parametrize("shim", ["install.sh", "install.ps1"])
+def test_check_versions_fails_on_stale_shim_pin(checkout, capsys, shim):
+    path = checkout / shim
+    path.write_text(re.sub(r'codeforerunner@[^"]+"', 'codeforerunner@0.0.1"', path.read_text()))
+    assert _cv().main() == 1
+    assert "0.0.1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("path", [("marketplace",), ("plugins", 0)])
+def test_check_versions_fails_on_single_marketplace_field_mismatch(checkout, capsys, path):
+    manifest = checkout / "plugins" / "codex" / "marketplace.json"
+    data = json.loads(manifest.read_text())
+    node = data
+    for key in path:
+        node = node[key]
+    node["version"] = "0.0.1"
+    manifest.write_text(json.dumps(data))
+    assert _cv().main() == 1
+    assert "0.0.1" in capsys.readouterr().err
+
+
+def test_check_versions_covers_surfaces_added_to_the_manifest(checkout, monkeypatch):
+    (checkout / "new.json").write_text('{"version": "0.0.1"}')
+    added = dataclasses.replace(
+        rs.get("npmjs"),
+        name="new-surface",
+        version_source={"file": "new.json", "kind": "json_path", "selector": ["version"]},
     )
-    (tmp_path / "install.sh").write_text(stale_sh)
-    monkeypatch.setattr(cv, "ROOT", tmp_path)
-    assert cv.main() == 1
+    monkeypatch.setattr(rs, "_SURFACES", [*rs.all_surfaces(), added])
+    assert _cv().main() == 1
 
 
 def _seed_bump_fixture(tmp_path: Path, version: str) -> None:

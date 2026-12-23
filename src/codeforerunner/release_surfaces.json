@@ -47,6 +47,15 @@
       "validations": ["check_versions", "validate_codex_marketplace", "tag_matches_version"]
     },
     {
+      "name": "codex-marketplace-plugin",
+      "kind": "plugin_marketplace",
+      "registry": "plugins/codex/marketplace.json plugins[0] entry (GitHub release asset)",
+      "auth_mode": "github_token",
+      "workflow": "codex-marketplace-publish.yml",
+      "version_source": { "file": "plugins/codex/marketplace.json", "kind": "json_path", "selector": ["plugins", 0, "version"] },
+      "validations": ["check_versions", "validate_codex_marketplace"]
+    },
+    {
       "name": "socket-badge",
       "kind": "badge",
       "registry": "README.md Socket badge (https://badge.socket.dev/npm/package/codeforerunner/{version}; Socket has no latest endpoint, so the URL is version-pinned and bumped by scripts/bump-version.sh)",
