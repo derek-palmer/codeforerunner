@@ -22,6 +22,8 @@ BUMP_SCRIPT = SCRIPTS / "bump-version.sh"
 @pytest.fixture(autouse=True)
 def _check_versions_module(monkeypatch):
     """Import check_versions without polluting sys.path permanently."""
+    # The script prepends src/ to sys.path; give it a copy that is dropped after the test.
+    monkeypatch.setattr(sys, "path", sys.path.copy())
     if "check_versions" not in sys.modules:
         spec = importlib.util.spec_from_file_location("check_versions", SCRIPTS / "check_versions.py")
         mod = importlib.util.module_from_spec(spec)
