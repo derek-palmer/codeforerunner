@@ -20,6 +20,8 @@ from pathlib import Path
 
 from codeforerunner import distribution as _dist
 
+PARITY_RULE = "V10"
+
 
 def split_frontmatter(text: str) -> tuple[str, str]:
     """Split *text* into (frontmatter_block, body).
@@ -41,6 +43,26 @@ def split_frontmatter(text: str) -> tuple[str, str]:
 def body_of(text: str) -> str:
     """Return the body of *text* with any frontmatter removed and trimmed."""
     return split_frontmatter(text)[1]
+
+
+@dataclass(frozen=True)
+class BodyComparison:
+    """Outcome of comparing one skill source to the canonical skill.
+
+    ``reason_code`` is the violated rule (``PARITY_RULE``), or ``None`` when
+    the bodies match. ``body`` is the source body, frontmatter removed.
+    """
+
+    ok: bool
+    reason_code: str | None
+    body: str
+
+
+def compare_skill_body(source_text: str, canonical_text: str) -> BodyComparison:
+    """Compare one skill source to the canonical skill; the only parity rule."""
+    body = body_of(source_text)
+    ok = body == body_of(canonical_text)
+    return BodyComparison(ok=ok, reason_code=None if ok else PARITY_RULE, body=body)
 
 
 @dataclass(frozen=True)
@@ -71,7 +93,7 @@ def check_skill_body_parity(repo_root: Path) -> ParityResult:
             checked=0,
         )
 
-    canonical_body = body_of(canonical_path.read_text(encoding="utf-8"))
+    canonical_text = canonical_path.read_text(encoding="utf-8")
 
     missing: list[Path] = []
     drifted: list[Path] = []
@@ -82,7 +104,7 @@ def check_skill_body_parity(repo_root: Path) -> ParityResult:
             missing.append(rel)
             continue
         checked += 1
-        if body_of(p.read_text(encoding="utf-8")) != canonical_body:
+        if not compare_skill_body(p.read_text(encoding="utf-8"), canonical_text).ok:
             drifted.append(rel)
 
     ok = not missing and not drifted

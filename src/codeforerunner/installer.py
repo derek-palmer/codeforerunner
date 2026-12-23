@@ -121,11 +121,6 @@ def resolve_marketplace_target(agent: str, override: Path | None) -> Target:
     raise ValueError(f"marketplace not supported for agent '{agent}' (expected: codex)")
 
 
-def strip_frontmatter(text: str) -> str:
-    """Body extraction; owned by the Skill Body Parity module."""
-    return _parity.body_of(text)
-
-
 def extract_frontmatter(text: str) -> str:
     """Return frontmatter block (incl. fences) or '' if none."""
     return _parity.split_frontmatter(text)[0]
@@ -143,7 +138,7 @@ def _hash_bytes(b: bytes) -> str:
 
 def render(source_text: str, dest_existing: str | None, agent: str) -> str:
     """Render dest content: preserve dest frontmatter if present; wrap source body in markers."""
-    body = strip_frontmatter(source_text)
+    body = _parity.body_of(source_text)
     if dest_existing:
         fm = extract_frontmatter(dest_existing)
     else:
@@ -214,13 +209,12 @@ def plan_install(
     src_text = source_path.read_text(encoding="utf-8")
     canonical_text = canonical_path.read_text(encoding="utf-8")
 
-    src_body = strip_frontmatter(src_text)
-    canon_body = strip_frontmatter(canonical_text)
-    if src_body != canon_body:
+    parity = _parity.compare_skill_body(src_text, canonical_text)
+    if not parity.ok:
         return Plan(
             action="abort",
             reason=(
-                f"body-parity violation (V10): source body differs from canonical "
+                f"body-parity violation ({parity.reason_code}): source body differs from canonical "
                 f"{canonical_path}"
             ),
             target=target,
@@ -240,7 +234,7 @@ def plan_install(
                 target=target,
                 exit_code=EXIT_UNMANAGED_DEST,
             )
-        new_text = overlay(dest_text, src_body)
+        new_text = overlay(dest_text, parity.body)
         if _hash(new_text) == _hash(dest_text):
             return Plan(action="skip", reason="dest matches source (V12 idempotent)", target=target)
         return Plan(action="update", reason="overlay managed region", target=target, new_content=new_text)

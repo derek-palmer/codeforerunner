@@ -43,6 +43,20 @@ def test_split_frontmatter_no_frontmatter_has_empty_block():
 # --- parity ----------------------------------------------------------------
 
 
+def test_compare_skill_body_ignores_frontmatter():
+    result = sp.compare_skill_body("---\na: 1\n---\nbody\n", "---\nb: 2\n---\n\nbody")
+    assert result.ok
+    assert result.reason_code is None
+    assert result.body == "body"
+
+
+def test_compare_skill_body_reports_v10_on_drift():
+    result = sp.compare_skill_body("---\na: 1\n---\naltered\n", "body\n")
+    assert not result.ok
+    assert result.reason_code == "V10"
+    assert result.body == "altered"
+
+
 def _write_checkout(root: Path, *, canonical: str, copies: dict[Path, str]) -> None:
     cpath = root / dist.CANONICAL_SKILL_REL
     cpath.parent.mkdir(parents=True, exist_ok=True)
