@@ -178,7 +178,8 @@ def test_installed_destinations_oserror(tmp_path: Path):
 
 def test_installed_destinations_with_markers_ok(tmp_path: Path):
     from unittest.mock import patch
-    from codeforerunner.doctor import MARKER_BEGIN, MARKER_END, _check_installed_destinations
+    from codeforerunner.distribution import MARKER_BEGIN, MARKER_END
+    from codeforerunner.doctor import _check_installed_destinations
 
     skill_dest = tmp_path / "SKILL.md"
     skill_dest.write_text(f"{MARKER_BEGIN}\nbody\n{MARKER_END}\n", encoding="utf-8")
