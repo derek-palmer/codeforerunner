@@ -15,15 +15,6 @@ from codeforerunner import distribution as _dist
 from codeforerunner import skill_parity as _parity
 from codeforerunner.config import CONFIG_FILENAME, ConfigError, load_from_repo
 
-# Distribution artifact identity and markers come from the Distribution
-# Inventory; re-exported here for callers/tests that import them off doctor.
-CANONICAL_REL = _dist.CANONICAL_SKILL_REL
-SKILL_COPIES_REL: tuple[Path, ...] = _dist.DISTRIBUTED_SKILL_COPIES_REL
-MARKETPLACE_REL = _dist.MARKETPLACE_MANIFEST_REL
-
-MARKER_BEGIN = _dist.MARKER_BEGIN
-MARKER_END = _dist.MARKER_END
-
 
 @dataclass(frozen=True)
 class Finding:
@@ -75,7 +66,7 @@ def _check_skill_body_parity(repo: Path, run_scripts: bool = False) -> list[Find
             Finding(
                 "error",
                 "skill-body-parity",
-                f"canonical skill missing: {CANONICAL_REL}",
+                f"canonical skill missing: {_dist.CANONICAL_SKILL_REL}",
             )
         ]
 
@@ -89,7 +80,7 @@ def _check_skill_body_parity(repo: Path, run_scripts: bool = False) -> list[Find
             Finding(
                 "ok",
                 "skill-body-parity",
-                f"canonical body matches {len(SKILL_COPIES_REL)} distributed copies",
+                f"canonical body matches {len(_dist.DISTRIBUTED_SKILL_COPIES_REL)} distributed copies",
             )
         )
     return findings
@@ -118,7 +109,7 @@ def _check_codex_marketplace(repo: Path, run_scripts: bool = False) -> list[Find
     errors = validate(repo)
     if not errors:
         return [
-            Finding("ok", "codex-marketplace", f"{MARKETPLACE_REL} validates")
+            Finding("ok", "codex-marketplace", f"{_dist.MARKETPLACE_MANIFEST_REL} validates")
         ]
     return [Finding("error", "codex-marketplace", msg) for msg in errors]
 
@@ -148,7 +139,7 @@ def _check_installed_destinations(repo: Path) -> list[Finding]:
                 )
             )
             continue
-        if MARKER_BEGIN in text and MARKER_END in text:
+        if _dist.MARKER_BEGIN in text and _dist.MARKER_END in text:
             findings.append(
                 Finding(
                     "ok",
@@ -175,7 +166,7 @@ def _check_installed_destinations(repo: Path) -> list[Finding]:
             )
         )
     else:
-        src = repo / MARKETPLACE_REL
+        src = repo / _dist.MARKETPLACE_MANIFEST_REL
         try:
             installed = mp_dest.read_text(encoding="utf-8").rstrip()
             canonical = src.read_text(encoding="utf-8").rstrip()
@@ -193,7 +184,7 @@ def _check_installed_destinations(repo: Path) -> list[Finding]:
                     Finding(
                         "ok",
                         "installed-destinations",
-                        f"{mp_dest}: matches {MARKETPLACE_REL}",
+                        f"{mp_dest}: matches {_dist.MARKETPLACE_MANIFEST_REL}",
                     )
                 )
             else:
@@ -201,7 +192,7 @@ def _check_installed_destinations(repo: Path) -> list[Finding]:
                     Finding(
                         "warn",
                         "installed-destinations",
-                        f"{mp_dest}: drifted from {MARKETPLACE_REL}",
+                        f"{mp_dest}: drifted from {_dist.MARKETPLACE_MANIFEST_REL}",
                     )
                 )
 
