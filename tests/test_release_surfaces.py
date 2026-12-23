@@ -37,6 +37,7 @@ def test_known_release_surfaces_are_represented():
         "github-packages",
         "docker",
         "codex-marketplace",
+        "codex-marketplace-plugin",
         "installer-shim-sh",
         "installer-shim-ps1",
     }
