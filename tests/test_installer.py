@@ -6,14 +6,13 @@ from textwrap import dedent
 
 import pytest
 
-from codeforerunner import installer
+from codeforerunner import installer, skill_parity
+from codeforerunner.distribution import MARKER_BEGIN, MARKER_END
 from codeforerunner.installer import (
     EXIT_BODY_MISMATCH,
     EXIT_OK,
     EXIT_UNMANAGED_DEST,
     EXIT_USAGE,
-    MARKER_BEGIN,
-    MARKER_END,
 )
 
 REPO = Path(__file__).resolve().parents[1]
@@ -132,7 +131,7 @@ def test_install_body_parity_mismatch_aborts(tmp_path, capsys):
     assert rc == EXIT_BODY_MISMATCH
     assert not dest.exists()
     cap = capsys.readouterr()
-    assert "body-parity" in cap.out + cap.err
+    assert f"body-parity violation ({skill_parity.PARITY_RULE})" in cap.out + cap.err
 
 
 def test_install_creates_dest_with_markers(tmp_path):
@@ -143,7 +142,7 @@ def test_install_creates_dest_with_markers(tmp_path):
     assert rc == EXIT_OK
     text = dest.read_text(encoding="utf-8")
     assert MARKER_BEGIN in text and MARKER_END in text
-    canon_body = installer.strip_frontmatter(CANONICAL.read_text(encoding="utf-8"))
+    canon_body = skill_parity.body_of(CANONICAL.read_text(encoding="utf-8"))
     assert canon_body in text
 
 
@@ -165,7 +164,7 @@ def test_install_idempotent_second_run(tmp_path, capsys):
 
 def test_install_overlay_preserves_user_edits(tmp_path):
     dest = tmp_path / "out.md"
-    canon_body = installer.strip_frontmatter(CANONICAL.read_text(encoding="utf-8"))
+    canon_body = skill_parity.body_of(CANONICAL.read_text(encoding="utf-8"))
     seed = dedent(
         f"""\
         # user header
@@ -538,11 +537,7 @@ def test_resolve_marketplace_target_unsupported_raises():
         installer.resolve_marketplace_target("claude", None)
 
 
-# ── strip_frontmatter / extract_frontmatter / render ─────────────────────────
-
-def test_strip_frontmatter_no_frontmatter():
-    assert installer.strip_frontmatter("plain text") == "plain text"
-
+# ── extract_frontmatter / render ─────────────────────────────────────────────
 
 def test_extract_frontmatter_with_frontmatter():
     result = installer.extract_frontmatter("---\nname: x\nversion: 1\n---\nbody")
@@ -556,17 +551,17 @@ def test_extract_frontmatter_no_frontmatter():
 def test_render_preserves_dest_frontmatter():
     source = "---\nname: src\n---\nbody content\n"
     dest_fm = "---\nagent: claude\n---\n"
-    dest_existing = dest_fm + installer.MARKER_BEGIN + "\nold\n" + installer.MARKER_END + "\n"
+    dest_existing = dest_fm + MARKER_BEGIN + "\nold\n" + MARKER_END + "\n"
     result = installer.render(source, dest_existing, "claude")
     assert result.startswith(dest_fm)
-    assert installer.MARKER_BEGIN in result
+    assert MARKER_BEGIN in result
     assert "body content" in result
 
 
 # ── find_markers / overlay edge cases ────────────────────────────────────────
 
 def test_find_markers_no_end_returns_none():
-    text = installer.MARKER_BEGIN + "\nbody\n"  # no MARKER_END
+    text = MARKER_BEGIN + "\nbody\n"  # no MARKER_END
     assert installer.find_markers(text) is None
 
 
