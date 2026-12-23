@@ -12,7 +12,7 @@ from typing import Any, Iterable
 
 from codeforerunner import __version__ as _pkg_version
 from codeforerunner.bundle import find_prompts_root
-from codeforerunner.prompt_session import OutcomeKind, PromptSession
+from codeforerunner.prompt_session import McpScanSignal, OutcomeKind, PromptSession
 from codeforerunner.tasks import all_tasks as _all_tasks
 
 PROTOCOL_VERSION = "2025-03-26"
@@ -85,7 +85,7 @@ def _handle(prompts_root: Path, msg: dict[str, Any], state: dict[str, Any]) -> d
         name = params.get("name")
         if not isinstance(name, str) or "/" in name or "\\" in name or ".." in name:
             return _err(req_id, -32602, f"invalid tool name: {name!r}")
-        session = PromptSession(prompts_root, scan_satisfied=bool(state.get("scan_called")))
+        session = PromptSession(prompts_root, state["scan_signal"])
         try:
             outcome = session.resolve(name)
         except Exception as e:  # pragma: no cover - defensive
@@ -100,9 +100,9 @@ def _handle(prompts_root: Path, msg: dict[str, Any], state: dict[str, Any]) -> d
             )
         if outcome.kind is OutcomeKind.MISSING:
             return _err(req_id, -32603, f"internal error: {outcome.message}")
-        # ALLOWED — source the per-adapter scan signal (ADR-0001) and return text.
+        # ALLOWED — update the per-adapter scan signal (ADR-0001) and return text.
         if name == "scan":
-            state["scan_called"] = True
+            state["scan_signal"].mark_scan_done()
         return _ok(
             req_id,
             {"content": [{"type": "text", "text": outcome.text}], "isError": False},
@@ -120,8 +120,7 @@ def serve(
 ) -> int:
     """Run the JSON-RPC 2.0 MCP server loop over *stdin*/*stdout* until EOF."""
     root = repo_root if repo_root is not None else Path.cwd()
-    scan_artifact = root / ".forerunner" / "scan.md"
-    state: dict[str, Any] = {"scan_called": scan_artifact.is_file(), "initialized": False}
+    state: dict[str, Any] = {"scan_signal": McpScanSignal(root), "initialized": False}
     for raw in stdin:
         line = raw.strip()
         if not line:

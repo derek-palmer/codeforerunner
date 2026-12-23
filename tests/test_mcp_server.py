@@ -250,14 +250,15 @@ from codeforerunner.mcp_server import (
     main as mcp_main,
     serve,
 )
+from codeforerunner.prompt_session import McpScanSignal
 
 
 def _state() -> dict:
-    return {"initialized": False, "scan_called": False}
+    return {"initialized": False, "scan_signal": McpScanSignal(PROMPTS)}
 
 
 def _initialized_state() -> dict:
-    return {"initialized": True, "scan_called": False}
+    return {"initialized": True, "scan_signal": McpScanSignal(PROMPTS)}
 
 
 # ── _ok / _err ────────────────────────────────────────────────────────────────
@@ -354,10 +355,10 @@ def test_handle_tools_call_scan_first_required():
     assert "scan-first" in resp["error"]["message"]
 
 
-def test_handle_tools_call_scan_sets_scan_called():
+def test_handle_tools_call_scan_marks_signal():
     state = _initialized_state()
     resp = _handle(PROMPTS, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "scan"}}, state)
-    assert state["scan_called"] is True
+    assert state["scan_signal"].satisfied() is True
     assert resp["result"]["isError"] is False
 
 

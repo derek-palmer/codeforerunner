@@ -4,6 +4,8 @@ The scan-first gate was duplicated across the CLI and MCP adapters, and the two 
 
 We chose this deliberately because the issue (#49) scoped out changing the scan-first invariant and required preserving `FORERUNNER_SCAN_DONE` for the CLI; fully unifying the signals would change MCP's observable behavior (it would gain config-gating and an env escape) and is deferred to a separate migration. So a future reader who sees CLI and MCP still differing on env/config signals — despite the glossary saying adapters share one policy — should know the divergence in *signal sourcing* is intentional; only the *rule and deny path* were unified here.
 
+The two signals are named in code as `CliScanSignal` and `McpScanSignal` (`src/codeforerunner/prompt_session.py`). The Prompt Session accepts anything that satisfies the `ScanSignal` protocol instead of a raw boolean, so a new adapter supplies its own signal. The signal behaviours are unchanged.
+
 ## Status
 
 accepted

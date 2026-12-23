@@ -3,18 +3,68 @@
 CLI and MCP are thin adapters: they construct a session, ask whether a task
 can run, and translate the structured Decision into their own surface
 (stdout/exit codes for CLI, JSON-RPC for MCP). The session unifies the
-scan-first *rule*; each adapter still computes its own scan-satisfied signal
-and injects it (see docs/adr/0001).
+scan-first *rule*; each adapter injects its own ScanSignal, and the two signals
+differ on purpose (see docs/adr/0001).
 """
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
+from typing import Protocol, final
 
 from codeforerunner import tasks
 from codeforerunner.bundle import resolve_bundle
+
+SCAN_DONE_ENV = "FORERUNNER_SCAN_DONE"
+
+
+class ScanSignal(Protocol):
+    """What a delivery channel tells the session about scan state."""
+
+    def satisfied(self) -> bool:
+        """Return whether the scan-first requirement is met right now."""
+        ...
+
+
+def _has_scan_artifact(repo_root: Path) -> bool:
+    return (repo_root / ".forerunner" / "scan.md").is_file()
+
+
+@final
+class CliScanSignal:
+    """Scan artifact present, env override set, or no config to gate."""
+
+    def __init__(self, repo_root: Path) -> None:
+        self._repo_root = repo_root
+
+    def satisfied(self) -> bool:
+        return (
+            _has_scan_artifact(self._repo_root)
+            or bool(os.environ.get(SCAN_DONE_ENV))
+            or not (self._repo_root / "forerunner.config.yaml").is_file()
+        )
+
+
+@final
+class McpScanSignal:
+    """Scan artifact present at server startup, or scan tool called in this process.
+
+    The artifact is read once, at construction: adding or removing it later does
+    not change the gate for the lifetime of the server. Config and env are ignored.
+    """
+
+    def __init__(self, repo_root: Path) -> None:
+        self._scan_done = _has_scan_artifact(repo_root)
+
+    def mark_scan_done(self) -> None:
+        """Record that the scan tool ran in this process."""
+        self._scan_done = True
+
+    def satisfied(self) -> bool:
+        return self._scan_done
 
 
 class Denial(Enum):
@@ -53,20 +103,16 @@ class Outcome:
 
 
 class PromptSession:
-    def __init__(self, prompts_root: Path, scan_satisfied: bool) -> None:
+    def __init__(self, prompts_root: Path, scan_signal: ScanSignal) -> None:
         self._prompts_root = prompts_root
-        self._scan_done = scan_satisfied
-
-    def mark_scan_done(self) -> None:
-        """Record that scan ran in this session (MCP adapter, after scan tool)."""
-        self._scan_done = True
+        self._scan_signal = scan_signal
 
     def can_run(self, name: str) -> Decision:
         try:
             task = tasks.get(name)
         except KeyError:
             return Decision(False, reason=Denial.UNKNOWN_TASK, message=f"unknown task: {name!r}")
-        if task.scan_exempt or self._scan_done:
+        if task.scan_exempt or self._scan_signal.satisfied():
             return Decision(True, task=task)
         return Decision(False, task=task, reason=Denial.SCAN_REQUIRED, message="scan-first required")
 
@@ -79,7 +125,7 @@ class PromptSession:
 
         Owns the branch order (unknown → scan-gate → bundle) so adapters only
         encode the result. Scan-state signal sourcing stays with the adapter
-        (it injects ``scan_satisfied``); see docs/adr/0001.
+        (it injects a ``ScanSignal``); see docs/adr/0001.
         """
         decision = self.can_run(name)
         if not decision.allowed:
