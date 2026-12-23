@@ -4,24 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Sequence
 
 from codeforerunner.bundle import find_prompts_root
-from codeforerunner.prompt_session import OutcomeKind, PromptSession
+from codeforerunner.prompt_session import SCAN_DONE_ENV, CliScanSignal, OutcomeKind, PromptSession
 from codeforerunner.tasks import refresh_tasks as _refresh_tasks
-SCAN_DONE_ENV = "FORERUNNER_SCAN_DONE"
-
-
-def _scan_satisfied(repo_root: Path) -> bool:
-    """CLI scan-first signal: scan artifact present, env override set, or no config to gate."""
-    return (
-        (repo_root / ".forerunner" / "scan.md").is_file()
-        or bool(os.environ.get(SCAN_DONE_ENV))
-        or not (repo_root / "forerunner.config.yaml").is_file()
-    )
 
 
 def _resolve_bundle(repo, task: str) -> tuple[str, int]:
@@ -37,7 +26,7 @@ def _resolve_bundle(repo, task: str) -> tuple[str, int]:
         return "", 2
 
     repo_root = Path(repo).resolve() if repo else Path.cwd()
-    session = PromptSession(prompts_root, _scan_satisfied(repo_root))
+    session = PromptSession(prompts_root, CliScanSignal(repo_root))
     outcome = session.resolve(task)
     if outcome.kind is OutcomeKind.ALLOWED:
         return outcome.text, 0
