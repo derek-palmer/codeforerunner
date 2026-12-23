@@ -1,6 +1,6 @@
 {
   "name": "codeforerunner",
-  "version": "0.4.11",
+  "version": "0.5.0",
   "description": "Model-agnostic repository documentation tooling — scan, generate, and drift-check docs with /forerunner-* skills",
   "contextFileName": "GEMINI.md"
 }
