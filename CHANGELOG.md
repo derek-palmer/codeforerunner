@@ -5,6 +5,35 @@ All notable changes to `codeforerunner` are documented here.
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] — 2026-12-22
+
+### Upgrade notes
+
+- **`block_on` and `warn_on` must now cover every severity.** `forerunner check` exits 2 with a config error when `HIGH`, `MEDIUM` or `LOW` is in neither list. A config that sets only `block_on: [HIGH]` must also list `MEDIUM`, for example `warn_on: [MEDIUM, LOW]`. Configs that set neither list are not affected.
+
+### Added
+
+- **Opt-in freshness rules** — set `tasks.check.staleness.stale_after_days` to turn on two rules, both `MEDIUM`. `RS1-stale-doc` flags docs older than the window. `RS2-readme-out-of-sync` flags a README last committed before the newest source change. Both need full git history: on a shallow clone the check exits 2, so CI needs `fetch-depth: 0`. (#112, #113, `src/codeforerunner/freshness.py`, `src/codeforerunner/check.py`)
+- **`tasks.check.staleness.watch`** — maps a doc to globs of the code it covers, so the out-of-sync rule can check docs other than README. A glob that matches no tracked file is reported. (#114)
+- **`forerunner check --json`** — prints findings, docs whose freshness could not be resolved, the configured windows, and the version audit's status against `tasks.version_audit.stale_after_days`. Exit codes are the same as without the flag. (#115)
+- **Freshness stamp on generated docs** — doc-writing tasks start their output with `forerunner_updated` and `forerunner_task` frontmatter, replaced in place on regeneration. (#110)
+- **Docs Index** — the readme task writes a `## Documentation` section that links every top-level `docs/*.md`, and the check task marks README STALE when a doc is unlinked or a link is dead. (#105)
+- **Gemini CLI extension manifest** — `gemini-extension.json`. (#134)
+
+### Changed
+
+- **Severities decide the exit code** — `forerunner check` exits 1 only for violations in `block_on`. Violations in `warn_on` print with a `[WARN]` tag and exit 0. (#111)
+- The check task takes dates from the rule engine instead of judging them itself, and the hardcoded 30-day window is gone. Docs whose freshness cannot be resolved are UNVERIFIABLE and are never offered for regeneration. (#115)
+- `scripts/check_versions.py` reads every version from the Release Surface Manifest, which now also covers the Socket badge and `gemini-extension.json`. (#97, #134)
+
+### Fixed
+
+- **`gemini extensions install` always failed** — the repo had no extension manifest, and the Gemini CLI treated the release's only asset, `marketplace.json`, as the whole extension. Releases now attach `gemini-extension.json` too. This also fixes `./install.sh --only gemini`. (#134)
+- **Skills called a command that does not exist** — they now run `forerunner doc <task>` instead of `forerunner generate`, and say how to satisfy the scan-first gate. (#130)
+- `/forerunner-refresh` runs readme last, so the Docs Index includes docs generated in the same pass. (#119)
+- The check task no longer asks for `.forerunner/state.json`, which nothing writes. (#118)
+- `AGENTS.md`, `GEMINI.md` and the roadmap no longer describe the removed `generate` command and provider adapters. (#132)
+
 ## [0.4.11] — 2026-08-26
 
 ### Added
