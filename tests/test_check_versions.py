@@ -116,6 +116,10 @@ def _seed_bump_fixture(tmp_path: Path, version: str) -> None:
     mp["plugins"][0]["version"] = version
     mp_path.write_text(json.dumps(mp, indent=2, ensure_ascii=False) + "\n")
 
+    gemini = json.loads((root / "gemini-extension.json").read_text())
+    gemini["version"] = version
+    (tmp_path / "gemini-extension.json").write_text(json.dumps(gemini, indent=2, ensure_ascii=False) + "\n")
+
     sh = (root / "install.sh").read_text()
     sh = re.sub(r'(NPM_PKG="codeforerunner@)[^"]+(")', rf'\g<1>{version}\g<2>', sh)
     sh = re.sub(r'(REPO_TAG="v)[^"]+(")', rf'\g<1>{version}\g<2>', sh)
@@ -146,3 +150,18 @@ def test_bump_version_updates_shim_pins(tmp_path):
     assert "v1.1.0" in sh_text
     assert "codeforerunner@1.1.0" in ps1_text
     assert "v1.1.0" in ps1_text
+
+
+def test_bump_version_updates_every_manifest_surface(checkout):
+    """A surface the bump script misses would fail check_versions at release time."""
+    (checkout / "scripts").mkdir()
+    shutil.copy(BUMP_SCRIPT, checkout / "scripts" / "bump-version.sh")
+
+    result = subprocess.run(
+        ["bash", str(checkout / "scripts" / "bump-version.sh"), "99.0.0"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    versions = {s.name: rs.read_surface_version(s, checkout) for s in rs.version_bearing_surfaces()}
+    assert set(versions.values()) == {"99.0.0"}, versions

@@ -56,6 +56,15 @@
       "validations": ["check_versions", "validate_codex_marketplace"]
     },
     {
+      "name": "gemini-extension",
+      "kind": "plugin_marketplace",
+      "registry": "gemini-extension.json (installed by `gemini extensions install` from the latest GitHub release)",
+      "auth_mode": "github_token",
+      "workflow": "codex-marketplace-publish.yml",
+      "version_source": { "file": "gemini-extension.json", "kind": "json_path", "selector": ["version"] },
+      "validations": ["check_versions"]
+    },
+    {
       "name": "socket-badge",
       "kind": "badge",
       "registry": "README.md Socket badge (https://badge.socket.dev/npm/package/codeforerunner/{version}; Socket has no latest endpoint, so the URL is version-pinned and bumped by scripts/bump-version.sh)",
