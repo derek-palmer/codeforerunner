@@ -1,4 +1,4 @@
-![codeForerunner — your codebase gets a Forerunner; your docs finally see the light](images/readme_banner.png)
+![codeForerunner — Your codebase gets a Forerunner. Your docs finally see the light.](images/readme_banner.png)
 
 # codeForerunner
 
