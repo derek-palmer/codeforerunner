@@ -41,11 +41,12 @@ if not re.fullmatch(r"\d+\.\d+\.\d+", version):
 pyproject_path = root / "pyproject.toml"
 package_path = root / "package.json"
 marketplace_path = root / "plugins" / "codex" / "marketplace.json"
+gemini_path = root / "gemini-extension.json"
 readme_path = root / "README.md"
 install_sh_path = root / "install.sh"
 install_ps1_path = root / "install.ps1"
 
-for path in (pyproject_path, package_path, marketplace_path, readme_path, install_sh_path, install_ps1_path):
+for path in (pyproject_path, package_path, marketplace_path, gemini_path, readme_path, install_sh_path, install_ps1_path):
     if not path.is_file():
         print(f"error: missing required file: {path}", file=sys.stderr)
         raise SystemExit(1)
@@ -73,6 +74,7 @@ if current_pyproject is None or pyproject_line is None:
 
 package_data = json.loads(package_path.read_text())
 marketplace_data = json.loads(marketplace_path.read_text())
+gemini_data = json.loads(gemini_path.read_text())
 readme_text = readme_path.read_text()
 install_sh_text = install_sh_path.read_text()
 install_ps1_text = install_ps1_path.read_text()
@@ -81,6 +83,7 @@ try:
     current_package = package_data["version"]
     current_marketplace = marketplace_data["marketplace"]["version"]
     current_plugin = marketplace_data["plugins"][0]["version"]
+    current_gemini = gemini_data["version"]
 except (KeyError, IndexError, TypeError) as exc:
     print(f"error: version shape missing from JSON files: {exc}", file=sys.stderr)
     raise SystemExit(1)
@@ -90,6 +93,7 @@ current_versions = {
     "package.json": current_package,
     "plugins/codex/marketplace.json marketplace.version": current_marketplace,
     "plugins/codex/marketplace.json plugins[0].version": current_plugin,
+    "gemini-extension.json": current_gemini,
 }
 
 if len(set(current_versions.values())) != 1:
@@ -114,6 +118,7 @@ if new_pyproject_text == pyproject_text:
 package_data["version"] = version
 marketplace_data["marketplace"]["version"] = version
 marketplace_data["plugins"][0]["version"] = version
+gemini_data["version"] = version
 
 new_readme_text = readme_text
 new_readme_text = re.sub(
@@ -158,6 +163,7 @@ if new_install_ps1_text == install_ps1_text:
 pyproject_path.write_text(new_pyproject_text)
 package_path.write_text(json.dumps(package_data, indent=2, ensure_ascii=False) + "\n")
 marketplace_path.write_text(json.dumps(marketplace_data, indent=2, ensure_ascii=False) + "\n")
+gemini_path.write_text(json.dumps(gemini_data, indent=2, ensure_ascii=False) + "\n")
 readme_path.write_text(new_readme_text)
 install_sh_path.write_text(new_install_sh_text)
 install_ps1_path.write_text(new_install_ps1_text)

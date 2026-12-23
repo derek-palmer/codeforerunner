@@ -38,6 +38,7 @@ def test_known_release_surfaces_are_represented():
         "docker",
         "codex-marketplace",
         "codex-marketplace-plugin",
+        "gemini-extension",
         "installer-shim-sh",
         "installer-shim-ps1",
     }

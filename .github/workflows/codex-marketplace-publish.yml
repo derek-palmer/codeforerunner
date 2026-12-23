@@ -30,8 +30,13 @@ jobs:
             echo "tag ($TAG) does not match manifest version ($MANIFEST_VERSION)" >&2
             exit 1
           fi
-      - name: Attach manifest to release
+      # `gemini extensions install <repo-url>` installs from the latest release. It treats a lone asset
+      # as the whole extension and only falls back to the source tarball when there are several, so
+      # marketplace.json must never be the only asset.
+      - name: Attach manifests to release
         uses: softprops/action-gh-release@v3.0.0
         with:
-          files: plugins/codex/marketplace.json
+          files: |
+            plugins/codex/marketplace.json
+            gemini-extension.json
           fail_on_unmatched_files: true
